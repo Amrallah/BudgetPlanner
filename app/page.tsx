@@ -3173,6 +3173,7 @@ return (
               sel={sel}
               months={months}
               data={data}
+              varExp={varExp}
               fixed={fixed}
               includePreviousSavingsFrom={currentIndex}
               current={currentBudgetTotals}

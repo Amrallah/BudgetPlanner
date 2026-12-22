@@ -118,7 +118,7 @@ export function previewSetBudgets(params: {
   targets: BudgetTargets;
   distribution: BudgetDistribution;
   data: DataItem[];
-  varExp: VarExp;
+  varExp?: VarExp;
   fixed: FixedExpense[];
   includePreviousSavingsFrom?: number;
 }): SetBudgetsPreviewRow[] {

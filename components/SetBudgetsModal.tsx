@@ -13,7 +13,7 @@ import {
   type BudgetRangeMode,
   type BudgetTargets
 } from '@/lib/setBudgets';
-import type { DataItem, FixedExpense, MonthItem } from '@/lib/types';
+import type { DataItem, FixedExpense, MonthItem, VarExp } from '@/lib/types';
 
 /**
  * SetBudgetsModal - set Groceries / Entertainment / Savings as ABSOLUTE amounts for the
@@ -36,6 +36,7 @@ export interface SetBudgetsModalProps {
   sel: number;
   months: MonthItem[];
   data: DataItem[];
+  varExp: VarExp;
   fixed: FixedExpense[];
   includePreviousSavingsFrom?: number;
   /** Current TOTALS (base + bonus + extra) for the selected month. */
@@ -51,6 +52,7 @@ export default function SetBudgetsModal({
   sel,
   months,
   data,
+  varExp,
   fixed,
   includePreviousSavingsFrom,
   current,
@@ -83,8 +85,8 @@ export default function SetBudgetsModal({
   );
 
   const preview = useMemo(
-    () => previewSetBudgets({ months: range.months, targets, distribution, data, fixed, includePreviousSavingsFrom }),
-    [range.months, targets, distribution, data, fixed, includePreviousSavingsFrom]
+    () => previewSetBudgets({ months: range.months, targets, distribution, data, varExp, fixed, includePreviousSavingsFrom }),
+    [range.months, targets, distribution, data, varExp, fixed, includePreviousSavingsFrom]
   );
 
   // The distribution (default 100% Savings) always absorbs the difference between what's
