@@ -8,7 +8,11 @@ export type BudgetBalanceResult = {
   totalBudgets: number;
 };
 
-function computeOpeningSavings(monthIdx: number, data: DataItem[]): number {
+export function computeOpeningSavings(
+  monthIdx: number,
+  data: DataItem[],
+  includePreviousSavingsFrom = Number.POSITIVE_INFINITY
+): number {
   let previousTotal = data[0]?.prev ?? 0;
 
   for (let i = 0; i <= monthIdx; i++) {
@@ -16,8 +20,10 @@ function computeOpeningSavings(monthIdx: number, data: DataItem[]): number {
     const opening = item.prevManual ? (item.prev ?? previousTotal) : previousTotal;
     if (i === monthIdx) return opening;
 
-    previousTotal = opening - (item.salarySavingsDraw ?? 0) +
-      item.save + (item.saveBonus ?? 0) + (item.saveExtra ?? 0);
+    const saved = item.save + (item.saveBonus ?? 0) + (item.saveExtra ?? 0);
+    previousTotal = i >= includePreviousSavingsFrom
+      ? saved
+      : opening - (item.salarySavingsDraw ?? 0) + saved;
   }
 
   return 0;
@@ -37,7 +43,9 @@ export function computeAvailableBudget(
 ): number {
   const monthData = data[monthIdx];
   const rollover = monthData.rolloverIncome ?? 0;
-  const previousSavings = monthIdx >= includePreviousSavingsFrom ? computeOpeningSavings(monthIdx, data) : 0;
+  const previousSavings = monthIdx >= includePreviousSavingsFrom
+    ? computeOpeningSavings(monthIdx, data, includePreviousSavingsFrom)
+    : 0;
   return monthData.inc + monthData.extraInc + rollover + previousSavings -
     fixed.reduce((sum, f) => sum + (f.amts[monthIdx] || 0), 0);
 }

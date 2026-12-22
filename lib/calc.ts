@@ -72,6 +72,7 @@ export function calculateMonthly(params: {
   varExp: VarExp;
   months: MonthItem[];
   now?: Date;
+  includePreviousSavingsFrom?: number;
 }): CalculationResult {
   /**
    * Main monthly calculation engine
@@ -114,6 +115,7 @@ export function calculateMonthly(params: {
    */
   const { data, fixed, varExp, months } = params;
   const now = params.now ?? new Date();
+  const includePreviousSavingsFrom = params.includePreviousSavingsFrom ?? Number.POSITIVE_INFINITY;
   const res: MonthlyCalcItem[] = [];
 
   // Make sure we don't mutate inputs; use copies for local calculations only
@@ -166,7 +168,7 @@ export function calculateMonthly(params: {
     const bal = d.inc + d.extraInc + openingPrev - grocSpent - entSpent - fixSpent;
     
     // totSave should reflect any deficit already removed from workingPrev
-    const totSave = workingPrev + actSave;
+    const totSave = i >= includePreviousSavingsFrom ? actSave : workingPrev + actSave;
 
     res.push({
       month: m.name, date: m.date, inc: d.inc, prev: prevSave, save: d.save, actSave, totSave, bal,

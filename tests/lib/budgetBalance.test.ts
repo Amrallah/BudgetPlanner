@@ -231,4 +231,37 @@ describe('budget balance helpers', () => {
     expect(validWithExtras.valid).toBe(true);
     expect(validWithExtras.deficit).toBe(0);
   });
+
+  it('does not count carried savings twice when current savings is the full balance', () => {
+    const months = genMonths(1);
+    const data: DataItem[] = [{
+      inc: 5025,
+      prev: 22599,
+      prevManual: true,
+      save: 27624,
+      defSave: 27624,
+      extraInc: 0,
+      grocBonus: 0,
+      entBonus: 0,
+      grocExtra: 0,
+      entExtra: 0,
+      saveExtra: 0,
+      rolloverProcessed: false
+    }];
+
+    const check = validateBudgetBalance({
+      monthIdx: 0,
+      save: 27624,
+      groc: 0,
+      ent: 0,
+      data,
+      fixed: [],
+      months,
+      includePreviousSavingsFrom: 0
+    });
+
+    expect(check.availableBudget).toBe(27624);
+    expect(check.totalBudgets).toBe(27624);
+    expect(check.valid).toBe(true);
+  });
 });

@@ -611,7 +611,9 @@ export default function FinancialPlanner() {
     }
   }, [editingGroc, editingEnt]);
 
-  const calcResult = useMemo(() => calculateMonthly({ data, fixed, varExp, months, now: new Date() }), [data, fixed, varExp, months]);
+  const calcResult = useMemo(() => calculateMonthly({
+    data, fixed, varExp, months, now: new Date(), includePreviousSavingsFrom: currentIndex
+  }), [data, fixed, varExp, months, currentIndex]);
   const calc = calcResult.items;
 
   
