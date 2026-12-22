@@ -64,6 +64,18 @@ describe('salary savings reduction', () => {
     }).issues).toEqual([]);
   });
 
+  it('reduces the full active-month savings balance when carried savings fund the reduction', () => {
+    const reduction = applySalarySavingsReduction({
+      data: makeData({ save: 0, saveBonus: 0, saveExtra: 0 }),
+      amount: 22619,
+      previousSavings: 54193,
+      currentSavingsIncludesPrevious: true
+    });
+
+    expect(reduction?.data.save).toBe(-22619);
+    expect(reduction?.data.salarySavingsDraw).toBeUndefined();
+  });
+
   it('tracks cumulative future draws and reacts to earlier savings changes', () => {
     const first = applySalarySavingsReduction({
       data: makeData({ inc: 300 }),

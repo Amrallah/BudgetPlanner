@@ -2144,7 +2144,8 @@ return (
                           const savingsReduction = applySalarySavingsReduction({
                             data: tempData[idx],
                             amount: salarySplitAdj.save,
-                            previousSavings
+                            previousSavings,
+                            currentSavingsIncludesPrevious: idx >= currentIndex
                           });
                           if (!savingsReduction) {
                             const available = Math.max(0, newSaveVal + saveExtras) + Math.max(0, previousSavings);
