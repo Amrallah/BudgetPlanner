@@ -3645,8 +3645,12 @@ return (
                     for (let i = 0; i < 60; i++) {
                       const grocTotal = (varExp.grocBudg[i] || 0) + (simulated.data[i].grocBonus || 0) + (simulated.data[i].grocExtra || 0);
                       const entTotal = (varExp.entBudg[i] || 0) + (simulated.data[i].entBonus || 0) + (simulated.data[i].entExtra || 0);
-                      const saveTotal = (simulated.data[i].save || 0) + (simulated.data[i].saveBonus || 0) + (simulated.data[i].saveExtra || 0);
-                      const balanceCheck = validateBudgetBalance(i, saveTotal, grocTotal, entTotal, { dataOverride: simulated.data, fixedOverride: simulated.fixed });
+                      const saveTotal = i >= currentIndex
+                        ? computePlannedSavings(i, simulated.data, varExp, simulated.fixed, currentIndex)
+                        : (simulated.data[i].save || 0) + (simulated.data[i].saveBonus || 0) + (simulated.data[i].saveExtra || 0);
+                      const balanceCheck = validateBudgetBalance(i, saveTotal, grocTotal, entTotal, {
+                        dataOverride: simulated.data, varOverride: varExp, fixedOverride: simulated.fixed
+                      });
                       if (!balanceCheck.valid) {
                         setSplitError(balanceCheck.message);
                         return;
