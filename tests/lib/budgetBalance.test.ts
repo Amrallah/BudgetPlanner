@@ -296,4 +296,30 @@ describe('budget balance helpers', () => {
 
     expect(computePlannedSavings(0, data, varExp, fixed, 0)).toBe(35334);
   });
+
+  it('uses the calculated prior-month chain instead of raw future savings values', () => {
+    const months = genMonths(3);
+    const data: DataItem[] = Array.from({ length: 3 }, (_, i) => ({
+      inc: 37205,
+      prev: i === 0 ? 37181 : null,
+      prevManual: i === 0,
+      save: 999999999,
+      defSave: 999999999,
+      extraInc: 0,
+      grocBonus: 0,
+      entBonus: 0,
+      grocExtra: 0,
+      entExtra: 0,
+      saveExtra: 0,
+      rolloverProcessed: false
+    }));
+    const varExp: VarExp = {
+      grocBudg: [7000, 7000, 7000],
+      grocSpent: [0, 0, 0],
+      entBudg: [4500, 4500, 4500],
+      entSpent: [0, 0, 0]
+    };
+
+    expect(computePlannedSavings(2, data, varExp, [], 0)).toBe(114296);
+  });
 });

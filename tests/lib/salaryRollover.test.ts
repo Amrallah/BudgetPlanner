@@ -72,7 +72,7 @@ describe('advanceSalaryMonth', () => {
     varExp.entSpent[1] = 100; // 800 leftover
     const res = advanceSalaryMonth({ data, varExp, currentIdx: 1, choice: 'carryToSavings' });
     expect(res.status).toBe('ok');
-    expect(res.data[2].save).toBe(2000 + 1500 + 800); // Save increased
+    expect(res.data[2].save).toBe(2000); // Residual savings derives from rolloverIncome
     expect(res.data[2].rolloverIncome).toBe(1500 + 800); // RolloverIncome increased to balance equation
   });
 
@@ -84,7 +84,7 @@ describe('advanceSalaryMonth', () => {
     varExp.entSpent[5] = 700; // overspend 200
     const res = advanceSalaryMonth({ data, varExp, currentIdx: 5, choice: 'carryToSavings' });
     expect(res.status).toBe('ok');
-    expect(res.data[6].save).toBe(2000 - 400); // 400 net overspend deducted from next month's savings
+    expect(res.data[6].save).toBe(2000); // Residual savings derives from rolloverIncome
     expect(res.data[6].rolloverIncome).toBe(-400); // available balance reduced to match
   });
 
@@ -109,7 +109,7 @@ describe('advanceSalaryMonth', () => {
     varExp.entSpent[5] = 100; // underspend 400 -> net leftover +200
     const res = advanceSalaryMonth({ data, varExp, currentIdx: 5, choice: 'carryToSavings' });
     expect(res.status).toBe('ok');
-    expect(res.data[6].save).toBe(2000 + 200); // net positive after offset
+    expect(res.data[6].save).toBe(2000); // Residual savings derives from rolloverIncome
     expect(res.data[6].rolloverIncome).toBe(200);
   });
 

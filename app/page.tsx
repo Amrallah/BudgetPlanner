@@ -623,8 +623,10 @@ export default function FinancialPlanner() {
     if (!autoRollover || !calc || calc.length === 0) return;
     
     const now = new Date();
+    const nextData = data.map(d => ({ ...d }));
+    let changed = false;
     calc.forEach((monthData, i) => {
-      if (i === 0 || data[i].rolloverProcessed) return;
+      if (i === 0 || nextData[i].rolloverProcessed) return;
       
       const rolloverDate = new Date(monthData.date);
       rolloverDate.setDate(rolloverDate.getDate() + 5);
@@ -633,14 +635,16 @@ export default function FinancialPlanner() {
       if (now >= rolloverDate && (prevMonth.grocRem > 0 || prevMonth.entRem > 0)) {
         const rolloverAmt = prevMonth.grocRem + prevMonth.entRem;
         if (rolloverAmt > 0) {
-          const n = [...data];
-          n[i].save += rolloverAmt;
-          n[i].rolloverProcessed = true;
-          setData(n);
-          setHasChanges(true);
+          nextData[i].rolloverIncome = (nextData[i].rolloverIncome || 0) + rolloverAmt;
+          nextData[i].rolloverProcessed = true;
+          changed = true;
         }
       }
     });
+    if (changed) {
+      setData(nextData);
+      setHasChanges(true);
+    }
   }, [autoRollover, calc, data, setData, setHasChanges]);
 
   const cur = calc[sel];
@@ -2175,12 +2179,14 @@ return (
                           // from the same available-balance formula used by validation so carried
                           // savings cannot leave the old total in place.
                           const availableAfterSalaryChange = computeAvailableBudget(
-                            idx, tempData, fixed, currentIndex
+                            idx, tempData, fixed, currentIndex, tempVar
                           );
                           newSaveTotal = availableAfterSalaryChange - newGrocTotal - newEntTotal;
                           newSaveVal = newSaveTotal - saveExtras;
                         }
-                        const balanceCheck = validateBudgetBalance(idx, newSaveTotal, newGrocTotal, newEntTotal, { dataOverride: tempData, fixedOverride: fixed });
+                        const balanceCheck = validateBudgetBalance(idx, newSaveTotal, newGrocTotal, newEntTotal, {
+                          dataOverride: tempData, varOverride: tempVar, fixedOverride: fixed
+                        });
                         if (!balanceCheck.valid) {
                           setSalarySplitError(balanceCheck.message);
                           return;
@@ -2643,7 +2649,7 @@ return (
           {newExpenseSplit && (() => {
             const firstIdx = newExpenseSplit.expense.amts.findIndex(a => a > 0);
             const firstAmt = newExpenseSplit.expense.amts[firstIdx];
-            const availableAfterAdd = computeAvailableBudget(firstIdx, data, fixed, currentIndex) - firstAmt;
+            const availableAfterAdd = computeAvailableBudget(firstIdx, data, fixed, currentIndex, varExp) - firstAmt;
             const reduceBudget = (base: number, extras: number, amount: number) =>
               Math.max(0, base + extras - amount) - extras;
             const grocExtras = (data[firstIdx].grocBonus || 0) + (data[firstIdx].grocExtra || 0);

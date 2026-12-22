@@ -11,7 +11,9 @@ export type BudgetBalanceResult = {
 export function computeOpeningSavings(
   monthIdx: number,
   data: DataItem[],
-  includePreviousSavingsFrom = Number.POSITIVE_INFINITY
+  includePreviousSavingsFrom = Number.POSITIVE_INFINITY,
+  varExp?: VarExp,
+  fixed: FixedExpense[] = []
 ): number {
   let previousTotal = data[0]?.prev ?? 0;
 
@@ -20,10 +22,18 @@ export function computeOpeningSavings(
     const opening = item.prevManual ? (item.prev ?? previousTotal) : previousTotal;
     if (i === monthIdx) return opening;
 
-    const saved = item.save + (item.saveBonus ?? 0) + (item.saveExtra ?? 0);
-    previousTotal = i >= includePreviousSavingsFrom
-      ? saved
-      : opening - (item.salarySavingsDraw ?? 0) + saved;
+    if (i >= includePreviousSavingsFrom && varExp) {
+      const fixedTotal = fixed.reduce((sum, expense) => sum + (expense.amts[i] || 0), 0);
+      const groceryBudget = (varExp.grocBudg[i] || 0) +
+        (item.grocBonus || 0) + (item.grocExtra || 0);
+      const entertainmentBudget = (varExp.entBudg[i] || 0) +
+        (item.entBonus || 0) + (item.entExtra || 0);
+      previousTotal = opening + item.inc + item.extraInc + (item.rolloverIncome || 0) -
+        fixedTotal - groceryBudget - entertainmentBudget;
+    } else {
+      const saved = item.save + (item.saveBonus ?? 0) + (item.saveExtra ?? 0);
+      previousTotal = opening - (item.salarySavingsDraw ?? 0) + saved;
+    }
   }
 
   return 0;
@@ -39,12 +49,13 @@ export function computeAvailableBudget(
   monthIdx: number,
   data: DataItem[],
   fixed: FixedExpense[],
-  includePreviousSavingsFrom = Number.POSITIVE_INFINITY
+  includePreviousSavingsFrom = Number.POSITIVE_INFINITY,
+  varExp?: VarExp
 ): number {
   const monthData = data[monthIdx];
   const rollover = monthData.rolloverIncome ?? 0;
   const previousSavings = monthIdx >= includePreviousSavingsFrom
-    ? computeOpeningSavings(monthIdx, data, includePreviousSavingsFrom)
+    ? computeOpeningSavings(monthIdx, data, includePreviousSavingsFrom, varExp, fixed)
     : 0;
   return monthData.inc + monthData.extraInc + rollover + previousSavings -
     fixed.reduce((sum, f) => sum + (f.amts[monthIdx] || 0), 0);
@@ -57,7 +68,7 @@ export function computePlannedSavings(
   fixed: FixedExpense[],
   includePreviousSavingsFrom = Number.POSITIVE_INFINITY
 ): number {
-  const availableBudget = computeAvailableBudget(monthIdx, data, fixed, includePreviousSavingsFrom);
+  const availableBudget = computeAvailableBudget(monthIdx, data, fixed, includePreviousSavingsFrom, varExp);
   const groceryBudget = (varExp.grocBudg[monthIdx] || 0) +
     (data[monthIdx]?.grocBonus || 0) + (data[monthIdx]?.grocExtra || 0);
   const entertainmentBudget = (varExp.entBudg[monthIdx] || 0) +
@@ -74,9 +85,10 @@ export function validateBudgetBalance(params: {
   fixed: FixedExpense[];
   months: MonthItem[];
   includePreviousSavingsFrom?: number;
+  varExp?: VarExp;
 }): BudgetBalanceResult {
-  const { monthIdx, save, groc, ent, data, fixed, months, includePreviousSavingsFrom } = params;
-  const availableBudget = computeAvailableBudget(monthIdx, data, fixed, includePreviousSavingsFrom);
+  const { monthIdx, save, groc, ent, data, fixed, months, includePreviousSavingsFrom, varExp } = params;
+  const availableBudget = computeAvailableBudget(monthIdx, data, fixed, includePreviousSavingsFrom, varExp);
   const totalBudgets = save + groc + ent;
   // Allow small floating point wiggle room to avoid reopening the modal when values differ by pennies
   const tolerance = 0.5;
@@ -135,7 +147,7 @@ export function computeBudgetIssues(params: {
       : (data[i]?.save || 0) + saveExtras;
     const check = validateBudgetBalance({
       monthIdx: i, save: saveTotal, groc: grocTotal, ent: entTotal,
-      data, fixed, months, includePreviousSavingsFrom
+      data, fixed, months, includePreviousSavingsFrom, varExp
     });
 
     if (!check.valid) {

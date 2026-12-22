@@ -66,7 +66,7 @@ export function applyForceRebalanceAcrossMonths(params: {
   for (const idx of monthIndices) {
     if (idx < 0 || idx >= tempData.length) continue;
 
-    const availableBudget = computeAvailableBudget(idx, tempData, fixed, includePreviousSavingsFrom);
+    const availableBudget = computeAvailableBudget(idx, tempData, fixed, includePreviousSavingsFrom, tempVar);
     const { grocExtras, entExtras } = computeExtras(idx, tempData);
     const grocBase = tempVar.grocBudg[idx] || 0;
     const entBase = tempVar.entBudg[idx] || 0;

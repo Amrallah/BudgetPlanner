@@ -30,15 +30,16 @@ export function useBudgetValidation(params: {
   const lastLoggedIssue = useRef<{ idx: number; save: number; groc: number; ent: number } | null>(null);
 
   const validateBudgetBalance = useCallback(
-    (monthIdx: number, save: number, groc: number, ent: number, opts?: { dataOverride?: DataItem[]; fixedOverride?: FixedExpense[] }) => {
+    (monthIdx: number, save: number, groc: number, ent: number, opts?: { dataOverride?: DataItem[]; varOverride?: VarExp; fixedOverride?: FixedExpense[] }) => {
       const dataSource = opts?.dataOverride ?? data;
       const fixedSource = opts?.fixedOverride ?? fixed;
+      const varSource = opts?.varOverride ?? varExp;
       return validateBudgetBalanceHelper({
         monthIdx, save, groc, ent, data: dataSource, fixed: fixedSource, months,
-        includePreviousSavingsFrom
+        includePreviousSavingsFrom, varExp: varSource
       });
     },
-    [data, fixed, includePreviousSavingsFrom, months]
+    [data, fixed, includePreviousSavingsFrom, months, varExp]
   );
 
   const checkForIssues = useCallback(
@@ -96,7 +97,7 @@ export function useBudgetValidation(params: {
         return { valid: false, error: 'Budgets cannot be negative.', available: 0, total: 0 };
       }
 
-      const available = computeAvailableBudget(monthIdx, dataSource, fixedSource, includePreviousSavingsFrom);
+      const available = computeAvailableBudget(monthIdx, dataSource, fixedSource, includePreviousSavingsFrom, varExp);
       const total = save + groc + ent;
 
       if (Math.abs(total - available) > tolerance) {
@@ -109,7 +110,7 @@ export function useBudgetValidation(params: {
 
       return { valid: true, available, total };
     },
-    [data, fixed, includePreviousSavingsFrom]
+    [data, fixed, includePreviousSavingsFrom, varExp]
   );
 
   return {

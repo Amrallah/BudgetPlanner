@@ -68,9 +68,8 @@ export function advanceSalaryMonth({ data, varExp, currentIdx, choice }: Params)
 
     // Then: allocate the leftover (or deduct the shortfall) according to choice
     if (choice === 'carryToSavings') {
-      // Add total leftover to next month's savings (can reduce savings if net negative)
-      const baseNextSave = nextData[nextIdx].save ?? 0;
-      nextData[nextIdx].save = baseNextSave + totalLeftover;
+      // rolloverIncome is the sole source for the next month's residual savings.
+      // Do not also mutate save, or the leftover will be counted twice.
     } else if (choice === 'carryToBudgets') {
       // Add groc leftover to next grocExtra, ent leftover to next entExtra (can go negative)
       if (grocLeftover !== 0) {
