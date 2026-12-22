@@ -2162,7 +2162,17 @@ return (
 
                         const newGrocTotal = newGrocBase + grocExtras;
                         const newEntTotal = newEntBase + entExtras;
-                        const newSaveTotal = newSaveVal + saveExtras;
+                        let newSaveTotal = newSaveVal + saveExtras;
+                        if (!isIncrease) {
+                          // Savings is the balancing bucket for a salary decrease. Recompute it
+                          // from the same available-balance formula used by validation so carried
+                          // savings cannot leave the old total in place.
+                          const availableAfterSalaryChange = computeAvailableBudget(
+                            idx, tempData, fixed, currentIndex
+                          );
+                          newSaveTotal = availableAfterSalaryChange - newGrocTotal - newEntTotal;
+                          newSaveVal = newSaveTotal - saveExtras;
+                        }
                         const balanceCheck = validateBudgetBalance(idx, newSaveTotal, newGrocTotal, newEntTotal, { dataOverride: tempData, fixedOverride: fixed });
                         if (!balanceCheck.valid) {
                           setSalarySplitError(balanceCheck.message);

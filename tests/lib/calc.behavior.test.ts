@@ -91,4 +91,32 @@ describe('calculateMonthly behavior', () => {
     expect(items[1].hasRollover).toBe(true);
     expect(items[1].rolloverDaysRemaining).toBeGreaterThanOrEqual(0);
   });
+
+  it('includes rollover income in the displayed balance', () => {
+    const months = makeMonths(1);
+    const data = [{
+      inc: 1000,
+      prev: 500,
+      prevManual: true,
+      save: 100,
+      defSave: 100,
+      extraInc: 0,
+      rolloverIncome: 250,
+      grocBonus: 0,
+      entBonus: 0,
+      grocExtra: 0,
+      entExtra: 0,
+      saveExtra: 0,
+      rolloverProcessed: true
+    }];
+
+    const { items } = calculateMonthly({
+      data,
+      fixed: [],
+      varExp: { grocBudg: [0], grocSpent: [0], entBudg: [0], entSpent: [0] },
+      months
+    });
+
+    expect(items[0].bal).toBe(1750);
+  });
 });

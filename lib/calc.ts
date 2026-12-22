@@ -164,8 +164,9 @@ export function calculateMonthly(params: {
       prevSave = workingPrev;
     }
 
-    // Calculate balance: income + extra income + previous savings - spending
-    const bal = d.inc + d.extraInc + openingPrev - grocSpent - entSpent - fixSpent;
+    // Calculate balance using the same income sources as available-budget validation.
+    const bal = d.inc + d.extraInc + (d.rolloverIncome ?? 0) + openingPrev -
+      grocSpent - entSpent - fixSpent;
     
     // totSave should reflect any deficit already removed from workingPrev
     const totSave = i >= includePreviousSavingsFrom ? actSave : workingPrev + actSave;
