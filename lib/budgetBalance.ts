@@ -50,6 +50,21 @@ export function computeAvailableBudget(
     fixed.reduce((sum, f) => sum + (f.amts[monthIdx] || 0), 0);
 }
 
+export function computePlannedSavings(
+  monthIdx: number,
+  data: DataItem[],
+  varExp: VarExp,
+  fixed: FixedExpense[],
+  includePreviousSavingsFrom = Number.POSITIVE_INFINITY
+): number {
+  const availableBudget = computeAvailableBudget(monthIdx, data, fixed, includePreviousSavingsFrom);
+  const groceryBudget = (varExp.grocBudg[monthIdx] || 0) +
+    (data[monthIdx]?.grocBonus || 0) + (data[monthIdx]?.grocExtra || 0);
+  const entertainmentBudget = (varExp.entBudg[monthIdx] || 0) +
+    (data[monthIdx]?.entBonus || 0) + (data[monthIdx]?.entExtra || 0);
+  return availableBudget - groceryBudget - entertainmentBudget;
+}
+
 export function validateBudgetBalance(params: {
   monthIdx: number;
   save: number;
@@ -115,7 +130,9 @@ export function computeBudgetIssues(params: {
     const saveExtras = (data[i]?.saveBonus || 0) + (data[i]?.saveExtra || 0);
     const grocTotal = (varExp.grocBudg[i] || 0) + grocExtras;
     const entTotal = (varExp.entBudg[i] || 0) + entExtras;
-    const saveTotal = (data[i]?.save || 0) + saveExtras;
+    const saveTotal = i >= (includePreviousSavingsFrom ?? Number.POSITIVE_INFINITY)
+      ? computePlannedSavings(i, data, varExp, fixed, includePreviousSavingsFrom)
+      : (data[i]?.save || 0) + saveExtras;
     const check = validateBudgetBalance({
       monthIdx: i, save: saveTotal, groc: grocTotal, ent: entTotal,
       data, fixed, months, includePreviousSavingsFrom

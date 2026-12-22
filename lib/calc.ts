@@ -8,6 +8,7 @@ import type {
   MonthlyCalcItem,
   CalculationResult
 } from './types';
+import { computePlannedSavings } from './budgetBalance';
 
 // Re-export types for backward compatibility
 export type {
@@ -138,7 +139,9 @@ export function calculateMonthly(params: {
     const entSpent = varExp.entSpent[i];
     const over = Math.max(0, (grocSpent - grocBudg) + (entSpent - entBudg));
 
-    const actSave = d.save + (d.saveBonus || 0) + (d.saveExtra || 0);
+    const actSave = i >= includePreviousSavingsFrom
+      ? computePlannedSavings(i, data, varExp, fixed, includePreviousSavingsFrom)
+      : d.save + (d.saveBonus || 0) + (d.saveExtra || 0);
     let overspendWarning = '';
     const criticalOverspend = (d.salarySavingsDraw ?? 0) > 0 && workingPrev < -0.01;
 

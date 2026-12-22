@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateBudgetBalance, computeBudgetIssues } from '../../lib/budgetBalance';
+import { validateBudgetBalance, computeBudgetIssues, computePlannedSavings } from '../../lib/budgetBalance';
 import type { DataItem, FixedExpense, VarExp, MonthItem } from '../../lib/calc';
 
 function genMonths(count: number, start = new Date('2025-12-25')): MonthItem[] {
@@ -263,5 +263,37 @@ describe('budget balance helpers', () => {
     expect(check.availableBudget).toBe(27624);
     expect(check.totalBudgets).toBe(27624);
     expect(check.valid).toBe(true);
+  });
+
+  it('derives active savings from available funds after planned budgets', () => {
+    const months = genMonths(1);
+    const data: DataItem[] = [{
+      inc: 37205,
+      prev: 27624,
+      prevManual: true,
+      save: 57933,
+      defSave: 57933,
+      extraInc: 0,
+      grocBonus: 0,
+      entBonus: 0,
+      grocExtra: 0,
+      entExtra: 0,
+      saveExtra: 20,
+      rolloverProcessed: false
+    }];
+    const fixed: FixedExpense[] = [{
+      id: 1,
+      name: 'Fixed costs',
+      amts: [19029],
+      spent: [false]
+    }];
+    const varExp: VarExp = {
+      grocBudg: [6166],
+      grocSpent: [0],
+      entBudg: [4300],
+      entSpent: [0]
+    };
+
+    expect(computePlannedSavings(0, data, varExp, fixed, 0)).toBe(35334);
   });
 });

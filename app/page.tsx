@@ -35,7 +35,7 @@ import { applyForceRebalanceAcrossMonths, extractIssueMonthIndices } from '@/lib
 import { applySaveChanges } from '@/lib/saveChanges';
 import { calculateMonthly } from "@/lib/calc";
 import { applySetBudgets } from "@/lib/setBudgets";
-import { computeAvailableBudget } from "@/lib/budgetBalance";
+import { computeAvailableBudget, computePlannedSavings } from "@/lib/budgetBalance";
 import { applySalarySavingsReduction } from "@/lib/salarySavings";
 import { advanceSalaryMonth, type RolloverChoice } from "@/lib/salaryRollover";
 import { sanitizeNumberInput, validateSplit, applyPendingToFixed } from '@/lib/uiHelpers';
@@ -661,11 +661,16 @@ export default function FinancialPlanner() {
     const saveExtra = data[sel].saveExtra || 0;
     const saveBonus = data[sel].saveBonus || 0;
     const saveBase = data[sel].save;
-    const savingsTotal = saveBase + saveBonus + saveExtra;
+    const savingsIsDerived = sel >= currentIndex;
+    const savingsTotal = savingsIsDerived
+      ? computePlannedSavings(sel, data, varExp, fixed, currentIndex)
+      : saveBase + saveBonus + saveExtra;
     // Only show the "Base X" breakdown when base is non-negative - once compensation/edits have
     // pulled more than the base itself (base goes negative), showing "Base -100" is confusing;
     // the total is still exactly correct, just no longer meaningfully split into "base + extra".
-    const savingsLabel = (saveBonus > 0 || saveExtra > 0)
+    const savingsLabel = savingsIsDerived
+      ? 'Savings (calculated)'
+      : (saveBonus > 0 || saveExtra > 0)
       ? (saveBase >= 0
           ? `Savings (Base ${saveBase.toFixed(0)}${saveBonus > 0 ? ` +${saveBonus.toFixed(0)} freed` : ''}${saveExtra > 0 ? ` +${saveExtra.toFixed(0)} extra` : ''})`
           : 'Savings')
@@ -674,18 +679,20 @@ export default function FinancialPlanner() {
     return {
       label: savingsLabel,
       value: savingsTotal,
-      editable: !isMonthLocked,
+      editable: !isMonthLocked && !savingsIsDerived,
       previousValue: cur.prev,
       previousEditable: editPrev && !isMonthLocked
     };
-  }, [cur.prev, data, editPrev, isMonthLocked, sel]);
+  }, [cur.prev, currentIndex, data, editPrev, fixed, isMonthLocked, sel, varExp]);
 
   // Current TOTALS (base + bonus + extra) for the selected month, used to seed the Set Budgets modal.
   const currentBudgetTotals = useMemo(() => ({
     groc: varExp.grocBudg[sel] + data[sel].grocBonus + (data[sel].grocExtra || 0),
     ent: varExp.entBudg[sel] + data[sel].entBonus + (data[sel].entExtra || 0),
-    save: data[sel].save + (data[sel].saveBonus || 0) + (data[sel].saveExtra || 0)
-  }), [data, sel, varExp.entBudg, varExp.grocBudg]);
+    save: sel >= currentIndex
+      ? computePlannedSavings(sel, data, varExp, fixed, currentIndex)
+      : data[sel].save + (data[sel].saveBonus || 0) + (data[sel].saveExtra || 0)
+  }), [currentIndex, data, fixed, sel, varExp]);
 
   const handleApplySetBudgets = (payload: SetBudgetsPayload) => {
     const { data: nextData, varExp: nextVar } = applySetBudgets({
