@@ -8,11 +8,38 @@ export type BudgetBalanceResult = {
   totalBudgets: number;
 };
 
-/** Money available to split across the 3 budgets in a given month. */
-export function computeAvailableBudget(monthIdx: number, data: DataItem[], fixed: FixedExpense[]): number {
+function computeOpeningSavings(monthIdx: number, data: DataItem[]): number {
+  let previousTotal = data[0]?.prev ?? 0;
+
+  for (let i = 0; i <= monthIdx; i++) {
+    const item = data[i];
+    const opening = item.prevManual ? (item.prev ?? previousTotal) : previousTotal;
+    if (i === monthIdx) return opening;
+
+    previousTotal = opening - (item.salarySavingsDraw ?? 0) +
+      item.save + (item.saveBonus ?? 0) + (item.saveExtra ?? 0);
+  }
+
+  return 0;
+}
+
+/**
+ * Money available to split across the 3 budgets in a given month.
+ *
+ * `includePreviousSavingsFrom` is the in-memory cutover index. Months before it
+ * retain the legacy behavior; current and future months include carried savings.
+ */
+export function computeAvailableBudget(
+  monthIdx: number,
+  data: DataItem[],
+  fixed: FixedExpense[],
+  includePreviousSavingsFrom = Number.POSITIVE_INFINITY
+): number {
   const monthData = data[monthIdx];
   const rollover = monthData.rolloverIncome ?? 0;
-  return monthData.inc + monthData.extraInc + rollover - fixed.reduce((sum, f) => sum + (f.amts[monthIdx] || 0), 0);
+  const previousSavings = monthIdx >= includePreviousSavingsFrom ? computeOpeningSavings(monthIdx, data) : 0;
+  return monthData.inc + monthData.extraInc + rollover + previousSavings -
+    fixed.reduce((sum, f) => sum + (f.amts[monthIdx] || 0), 0);
 }
 
 export function validateBudgetBalance(params: {
@@ -23,9 +50,10 @@ export function validateBudgetBalance(params: {
   data: DataItem[];
   fixed: FixedExpense[];
   months: MonthItem[];
+  includePreviousSavingsFrom?: number;
 }): BudgetBalanceResult {
-  const { monthIdx, save, groc, ent, data, fixed, months } = params;
-  const availableBudget = computeAvailableBudget(monthIdx, data, fixed);
+  const { monthIdx, save, groc, ent, data, fixed, months, includePreviousSavingsFrom } = params;
+  const availableBudget = computeAvailableBudget(monthIdx, data, fixed, includePreviousSavingsFrom);
   const totalBudgets = save + groc + ent;
   // Allow small floating point wiggle room to avoid reopening the modal when values differ by pennies
   const tolerance = 0.5;
@@ -66,8 +94,9 @@ export function computeBudgetIssues(params: {
   varExp: VarExp;
   fixed: FixedExpense[];
   months: MonthItem[];
+  includePreviousSavingsFrom?: number;
 }): { issues: string[]; firstIssue?: BudgetIssueSummary } {
-  const { data, varExp, fixed, months } = params;
+  const { data, varExp, fixed, months, includePreviousSavingsFrom } = params;
   const issues: string[] = [];
   let firstIssue: BudgetIssueSummary | undefined;
 
@@ -79,7 +108,10 @@ export function computeBudgetIssues(params: {
     const grocTotal = (varExp.grocBudg[i] || 0) + grocExtras;
     const entTotal = (varExp.entBudg[i] || 0) + entExtras;
     const saveTotal = (data[i]?.save || 0) + saveExtras;
-    const check = validateBudgetBalance({ monthIdx: i, save: saveTotal, groc: grocTotal, ent: entTotal, data, fixed, months });
+    const check = validateBudgetBalance({
+      monthIdx: i, save: saveTotal, groc: grocTotal, ent: entTotal,
+      data, fixed, months, includePreviousSavingsFrom
+    });
 
     if (!check.valid) {
       issues.push(check.message);

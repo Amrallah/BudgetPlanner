@@ -123,7 +123,8 @@ export function calculateMonthly(params: {
     const m = months[i];
     const d = data[i];
     const calculatedPrev = prevTotSave; // what the model thinks previous savings are
-    const workingPrev = d.prevManual ? (d.prev ?? prevTotSave) : prevTotSave; // start from manual if provided
+    const openingPrev = d.prevManual ? (d.prev ?? prevTotSave) : prevTotSave;
+    const workingPrev = openingPrev - (d.salarySavingsDraw ?? 0);
     const fixExp = fixed.reduce((s, e) => s + e.amts[i], 0);
     const fixSpent = fixed.reduce((s, e) => s + (e.spent[i] ? e.amts[i] : 0), 0);
     const grocBudg = varExp.grocBudg[i] + d.grocBonus + (d.grocExtra || 0);
@@ -137,28 +138,32 @@ export function calculateMonthly(params: {
 
     const actSave = d.save + (d.saveBonus || 0) + (d.saveExtra || 0);
     let overspendWarning = '';
-    const criticalOverspend = false;
+    const criticalOverspend = (d.salarySavingsDraw ?? 0) > 0 && workingPrev < -0.01;
 
     if (over > 0) {
       overspendWarning = `Overspending by ${over.toFixed(0)} SEK. Please compensate from another source.`;
     }
+    if (criticalOverspend) {
+      overspendWarning = (overspendWarning ? overspendWarning + ' | ' : '') +
+        `Previous savings are insufficient for the planned salary savings draw by ${(-workingPrev).toFixed(0)} SEK.`;
+    }
 
     let prevSave: number;
     if (i === 0) {
-      prevSave = d.prev ?? workingPrev;
+      prevSave = workingPrev;
     } else if (d.prevManual) {
-      prevSave = d.prev ?? workingPrev;
+      prevSave = workingPrev;
       const calculated = calculatedPrev;
-      if (Math.abs(prevSave - calculated) > 1) {
+      if (Math.abs(openingPrev - calculated) > 1) {
         overspendWarning = (overspendWarning ? overspendWarning + ' | ' : '') +
-          `Manual Previous (${prevSave.toFixed(0)}) differs from calculated (${calculated.toFixed(0)})`;
+          `Manual Previous (${openingPrev.toFixed(0)}) differs from calculated (${calculated.toFixed(0)})`;
       }
     } else {
       prevSave = workingPrev;
     }
 
     // Calculate balance: income + extra income + previous savings - spending
-    const bal = d.inc + d.extraInc + prevSave - grocSpent - entSpent - fixSpent;
+    const bal = d.inc + d.extraInc + openingPrev - grocSpent - entSpent - fixSpent;
     
     // totSave should reflect any deficit already removed from workingPrev
     const totSave = workingPrev + actSave;

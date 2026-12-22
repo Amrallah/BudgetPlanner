@@ -37,6 +37,7 @@ export interface SetBudgetsModalProps {
   months: MonthItem[];
   data: DataItem[];
   fixed: FixedExpense[];
+  includePreviousSavingsFrom?: number;
   /** Current TOTALS (base + bonus + extra) for the selected month. */
   current: BudgetTargets;
   onApply: (payload: SetBudgetsPayload) => void;
@@ -51,6 +52,7 @@ export default function SetBudgetsModal({
   months,
   data,
   fixed,
+  includePreviousSavingsFrom,
   current,
   onApply,
   onCancel
@@ -81,8 +83,8 @@ export default function SetBudgetsModal({
   );
 
   const preview = useMemo(
-    () => previewSetBudgets({ months: range.months, targets, distribution, data, fixed }),
-    [range.months, targets, distribution, data, fixed]
+    () => previewSetBudgets({ months: range.months, targets, distribution, data, fixed, includePreviousSavingsFrom }),
+    [range.months, targets, distribution, data, fixed, includePreviousSavingsFrom]
   );
 
   // The distribution (default 100% Savings) always absorbs the difference between what's

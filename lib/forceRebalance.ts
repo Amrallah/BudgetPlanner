@@ -1,4 +1,5 @@
 import type { DataItem, FixedExpense, MonthItem, Split, VarExp } from './types';
+import { computeAvailableBudget } from './budgetBalance';
 
 export type ForceRebalanceOption = 'adjust-save' | 'adjust-groc' | 'adjust-ent' | 'equal-split' | 'manual';
 
@@ -39,13 +40,6 @@ function cloneVarExp(varExp: VarExp): VarExp {
   };
 }
 
-function computeAvailableBudget(idx: number, data: DataItem[], fixed: FixedExpense[]): number {
-  const monthData = data[idx];
-  const fixedTotal = fixed.reduce((sum, expense) => sum + (expense.amts[idx] || 0), 0);
-  const rollover = monthData?.rolloverIncome ?? 0;
-  return (monthData?.inc || 0) + (monthData?.extraInc || 0) + rollover - fixedTotal;
-}
-
 function computeExtras(idx: number, data: DataItem[]) {
   const grocExtras = (data[idx]?.grocBonus || 0) + (data[idx]?.grocExtra || 0);
   const entExtras = (data[idx]?.entBonus || 0) + (data[idx]?.entExtra || 0);
@@ -63,15 +57,16 @@ export function applyForceRebalanceAcrossMonths(params: {
   data: DataItem[];
   varExp: VarExp;
   fixed: FixedExpense[];
+  includePreviousSavingsFrom?: number;
 }): { data: DataItem[]; varExp: VarExp } {
-  const { monthIndices, selectedOption, forceRebalanceValues, data, varExp, fixed } = params;
+  const { monthIndices, selectedOption, forceRebalanceValues, data, varExp, fixed, includePreviousSavingsFrom } = params;
   const tempData = data.map((item) => ({ ...item }));
   const tempVar = cloneVarExp(varExp);
 
   for (const idx of monthIndices) {
     if (idx < 0 || idx >= tempData.length) continue;
 
-    const availableBudget = computeAvailableBudget(idx, tempData, fixed);
+    const availableBudget = computeAvailableBudget(idx, tempData, fixed, includePreviousSavingsFrom);
     const { grocExtras, entExtras } = computeExtras(idx, tempData);
     const grocBase = tempVar.grocBudg[idx] || 0;
     const entBase = tempVar.entBudg[idx] || 0;

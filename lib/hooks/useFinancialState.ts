@@ -227,6 +227,7 @@ export function useFinancialState() {
               rolloverProcessed: item.rolloverProcessed ?? base.rolloverProcessed,
               monthLocked: item.monthLocked ?? base.monthLocked,
               rolloverIncome: item.rolloverIncome ?? base.rolloverIncome,
+              salarySavingsDraw: item.salarySavingsDraw ?? 0,
               entBudgLocked: item.entBudgLocked ?? base.entBudgLocked
             };
           });

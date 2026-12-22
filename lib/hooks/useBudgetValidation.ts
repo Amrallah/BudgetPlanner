@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useRef } from 'react';
-import { validateBudgetBalance as validateBudgetBalanceHelper, computeBudgetIssues } from '@/lib/budgetBalance';
+import { validateBudgetBalance as validateBudgetBalanceHelper, computeBudgetIssues, computeAvailableBudget } from '@/lib/budgetBalance';
 import type { BudgetIssueSummary } from '@/lib/budgetBalance';
 import type { DataItem, FixedExpense, MonthItem, VarExp } from '@/lib/types';
 
@@ -24,17 +24,21 @@ export function useBudgetValidation(params: {
   fixed: FixedExpense[];
   months: MonthItem[];
   hydrated?: boolean;
+  includePreviousSavingsFrom?: number;
 }) {
-  const { data, varExp, fixed, months, hydrated = true } = params;
+  const { data, varExp, fixed, months, hydrated = true, includePreviousSavingsFrom } = params;
   const lastLoggedIssue = useRef<{ idx: number; save: number; groc: number; ent: number } | null>(null);
 
   const validateBudgetBalance = useCallback(
     (monthIdx: number, save: number, groc: number, ent: number, opts?: { dataOverride?: DataItem[]; fixedOverride?: FixedExpense[] }) => {
       const dataSource = opts?.dataOverride ?? data;
       const fixedSource = opts?.fixedOverride ?? fixed;
-      return validateBudgetBalanceHelper({ monthIdx, save, groc, ent, data: dataSource, fixed: fixedSource, months });
+      return validateBudgetBalanceHelper({
+        monthIdx, save, groc, ent, data: dataSource, fixed: fixedSource, months,
+        includePreviousSavingsFrom
+      });
     },
-    [data, fixed, months]
+    [data, fixed, includePreviousSavingsFrom, months]
   );
 
   const checkForIssues = useCallback(
@@ -44,7 +48,10 @@ export function useBudgetValidation(params: {
       const varSource = opts?.varOverride ?? varExp;
       const fixedSource = opts?.fixedOverride ?? fixed;
 
-      const result = computeBudgetIssues({ data: dataSource, varExp: varSource, fixed: fixedSource, months });
+      const result = computeBudgetIssues({
+        data: dataSource, varExp: varSource, fixed: fixedSource, months,
+        includePreviousSavingsFrom
+      });
 
       if (result.firstIssue) {
         const current = result.firstIssue;
@@ -68,7 +75,7 @@ export function useBudgetValidation(params: {
 
       return result;
     },
-    [data, fixed, hydrated, months, varExp]
+    [data, fixed, hydrated, includePreviousSavingsFrom, months, varExp]
   );
 
   const evaluateManualRebalance = useCallback(
@@ -89,9 +96,7 @@ export function useBudgetValidation(params: {
         return { valid: false, error: 'Budgets cannot be negative.', available: 0, total: 0 };
       }
 
-      const monthData = dataSource[monthIdx];
-      const rollover = monthData?.rolloverIncome ?? 0;
-      const available = (monthData?.inc || 0) + (monthData?.extraInc || 0) + rollover - fixedSource.reduce((sum, f) => sum + f.amts[monthIdx], 0);
+      const available = computeAvailableBudget(monthIdx, dataSource, fixedSource, includePreviousSavingsFrom);
       const total = save + groc + ent;
 
       if (Math.abs(total - available) > tolerance) {
@@ -104,7 +109,7 @@ export function useBudgetValidation(params: {
 
       return { valid: true, available, total };
     },
-    [data, fixed]
+    [data, fixed, includePreviousSavingsFrom]
   );
 
   return {

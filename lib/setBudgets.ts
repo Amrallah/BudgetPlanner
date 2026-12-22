@@ -119,10 +119,11 @@ export function previewSetBudgets(params: {
   distribution: BudgetDistribution;
   data: DataItem[];
   fixed: FixedExpense[];
+  includePreviousSavingsFrom?: number;
 }): SetBudgetsPreviewRow[] {
-  const { months, targets, distribution, data, fixed } = params;
+  const { months, targets, distribution, data, fixed, includePreviousSavingsFrom } = params;
   return months.map((idx) => {
-    const available = computeAvailableBudget(idx, data, fixed);
+    const available = computeAvailableBudget(idx, data, fixed, includePreviousSavingsFrom);
     const difference = available - (targets.groc + targets.ent + targets.save);
     const shares = shareOut(difference, distribution);
     const groc = targets.groc + shares.groc;
@@ -139,9 +140,10 @@ export function applySetBudgets(params: {
   data: DataItem[];
   varExp: VarExp;
   fixed: FixedExpense[];
+  includePreviousSavingsFrom?: number;
 }): { data: DataItem[]; varExp: VarExp; preview: SetBudgetsPreviewRow[] } {
-  const { months, targets, distribution, data, varExp, fixed } = params;
-  const preview = previewSetBudgets({ months, targets, distribution, data, fixed });
+  const { months, targets, distribution, data, varExp, fixed, includePreviousSavingsFrom } = params;
+  const preview = previewSetBudgets({ months, targets, distribution, data, fixed, includePreviousSavingsFrom });
 
   const nextData = data.map((d) => ({ ...d }));
   const nextVar: VarExp = {

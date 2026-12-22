@@ -35,6 +35,8 @@ import { applyForceRebalanceAcrossMonths, extractIssueMonthIndices } from '@/lib
 import { applySaveChanges } from '@/lib/saveChanges';
 import { calculateMonthly } from "@/lib/calc";
 import { applySetBudgets } from "@/lib/setBudgets";
+import { computeAvailableBudget } from "@/lib/budgetBalance";
+import { applySalarySavingsReduction } from "@/lib/salarySavings";
 import { advanceSalaryMonth, type RolloverChoice } from "@/lib/salaryRollover";
 import { sanitizeNumberInput, validateSplit, applyPendingToFixed } from '@/lib/uiHelpers';
 import { computeFixedExpenseAmts } from '@/lib/newExpenseAmts';
@@ -90,7 +92,7 @@ export default function FinancialPlanner() {
   // Budgets card layout preference (all 3 budgets side-by-side vs one at a time via tabs).
   const { viewMode: budgetsViewMode, setViewMode: setBudgetsViewMode } = useBudgetsViewMode();
   const [showAdd, setShowAdd] = useState(false);
-  const [newExp, setNewExp] = useState({ name: '', amt: 0, type: 'monthly', start: 0, duration: '' });
+  const [newExp, setNewExp] = useState({ name: '', amt: 0, type: 'monthly', start: currentIndex, duration: '' });
   const [adj, setAdj] = useState({ groc: 0, ent: 0, save: 0 });
   const [editPrev, setEditPrev] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
@@ -209,7 +211,10 @@ export default function FinancialPlanner() {
     setTransactions
   } = useTransactions(transactionsFromState, setTransactionsState);
 
-  const { validateBudgetBalance, checkForIssues, evaluateManualRebalance } = useBudgetValidation({ data, varExp, fixed, months, hydrated: financialHydrated });
+  const { validateBudgetBalance, checkForIssues, evaluateManualRebalance } = useBudgetValidation({
+    data, varExp, fixed, months, hydrated: financialHydrated,
+    includePreviousSavingsFrom: currentIndex
+  });
   const [transEdit, setTransEdit] = useState<TransactionEdit>({ idx: null, value: '' });
   const [compModalState, setCompModalState] = useState<{
     open: boolean;
@@ -687,7 +692,8 @@ export default function FinancialPlanner() {
       distribution: payload.distribution,
       data,
       varExp,
-      fixed
+      fixed,
+      includePreviousSavingsFrom: currentIndex
     });
     setData(nextData);
     setVarExp(nextVar);
@@ -895,7 +901,7 @@ export default function FinancialPlanner() {
       return;
     }
 
-    const check = checkTransactionOverspend(type, amt, sel, varExp, data[sel]);
+    const check = checkTransactionOverspend(type, amt, sel, varExp, { ...data[sel], prev: cur.prev });
 
     if (check.wouldOverspend) {
       if (check.availableSources.length === 0) {
@@ -960,7 +966,10 @@ export default function FinancialPlanner() {
       if (type === 'groc') newVar.grocSpent[sel] += amount; else newVar.entSpent[sel] += amount;
 
       // Apply compensation transforms based on source
-      const applied = applyCompensation(source, overspend, sel, newVar, newData[sel], type);
+      const compensationData = source === 'prev'
+        ? { ...newData[sel], prev: cur.prev + (newData[sel].salarySavingsDraw ?? 0) }
+        : newData[sel];
+      const applied = applyCompensation(source, overspend, sel, newVar, compensationData, type);
       newVar = applied.varExp;
       newData[sel] = applied.dataItem;
 
@@ -996,7 +1005,11 @@ export default function FinancialPlanner() {
     if (type === 'groc') newVar.grocSpent[monthIdx] += amount; else newVar.entSpent[monthIdx] += amount;
 
     // Apply compensation transforms based on source
-    const applied = applyCompensation(source, overspend, monthIdx, newVar, newData[monthIdx], type);
+    const previousSavings = calculateMonthly({ data: newData, fixed, varExp: newVar, months }).items[monthIdx].prev;
+    const compensationData = source === 'prev'
+      ? { ...newData[monthIdx], prev: previousSavings + (newData[monthIdx].salarySavingsDraw ?? 0) }
+      : newData[monthIdx];
+    const applied = applyCompensation(source, overspend, monthIdx, newVar, compensationData, type);
     newVar = applied.varExp;
     newData[monthIdx] = applied.dataItem;
 
@@ -1057,7 +1070,7 @@ export default function FinancialPlanner() {
       setData(n);
     } else if (key === 'prev') {
       const n = [...data];
-      n[sel].prev = value;
+      n[sel].prev = value + (n[sel].salarySavingsDraw ?? 0);
       n[sel].prevManual = true;
       setData(n);
     } else if (key === 'save') {
@@ -1249,9 +1262,8 @@ export default function FinancialPlanner() {
     const grocTotal = (varExp.grocBudg[idx] || 0) + grocExtras;
     const entTotal = (varExp.entBudg[idx] || 0) + entExtras;
     const saveTotal = (data[idx]?.save || 0) + (data[idx]?.saveBonus || 0) + (data[idx]?.saveExtra || 0);
-    const rollover = data[idx]?.rolloverIncome ?? 0;
-    const available = (data[idx]?.inc || 0) + (data[idx]?.extraInc || 0) + rollover - fixed.reduce((sum, f) => sum + f.amts[idx], 0);
     const check = validateBudgetBalance(idx, saveTotal, grocTotal, entTotal, { dataOverride: data, fixedOverride: fixed });
+    const available = check.availableBudget;
     const deficit = !check.valid && check.deficit ? check.deficit : 0;
     return { idx, grocTotal, entTotal, saveTotal, available, deficit, error };
   }, [data, fixed, forceRebalanceTarget, sel, validateBudgetBalance, varExp, forceRebalanceValues.groc, forceRebalanceValues.ent]);
@@ -1385,7 +1397,8 @@ export default function FinancialPlanner() {
       forceRebalanceValues,
       data,
       varExp,
-      fixed
+      fixed,
+      includePreviousSavingsFrom: currentIndex
     });
 
     setData(tempData);
@@ -1704,7 +1717,8 @@ export default function FinancialPlanner() {
     }
 
     // Check new overspend against base state
-    const check = checkTransactionOverspend(type, newAmt, monthIdx, baseVar, baseData[monthIdx]);
+    const previousSavings = calculateMonthly({ data: baseData, fixed, varExp: baseVar, months }).items[monthIdx].prev;
+    const check = checkTransactionOverspend(type, newAmt, monthIdx, baseVar, { ...baseData[monthIdx], prev: previousSavings });
     if (check.wouldOverspend) {
       if (check.availableSources.length === 0) {
         alert(`This edit would exceed your budget by ${check.overspendAmount.toFixed(0)} SEK and no sources can cover it.`);
@@ -2062,6 +2076,11 @@ return (
                   <div className="text-sm text-muted-foreground mb-2">
                     Allocated: {(salarySplitAdj.groc + salarySplitAdj.ent + salarySplitAdj.save).toFixed(0)} / {Math.abs(data[sel].inc - salaryInitial).toFixed(0)} SEK
                   </div>
+                  {data[sel].inc < salaryInitial && (
+                    <p className="text-sm text-muted-foreground mb-2">
+                      Savings reductions use this month&apos;s savings first, then draw from previous savings if needed.
+                    </p>
+                  )}
                   <label className="flex items-center gap-2 mb-3 text-sm text-foreground/90">
                     <input 
                       type="checkbox"
@@ -2111,12 +2130,31 @@ return (
 
                         if (isIncrease) {
                           newSaveVal += salarySplitAdj.save;
-                          newGrocBase = Math.max(0, newGrocBase + salarySplitAdj.groc);
-                          newEntBase = Math.max(0, newEntBase + salarySplitAdj.ent);
+                          newGrocBase += salarySplitAdj.groc;
+                          newEntBase += salarySplitAdj.ent;
                         } else {
-                          newSaveVal = Math.max(0, newSaveVal - salarySplitAdj.save);
-                          newGrocBase = Math.max(0, newGrocBase - salarySplitAdj.groc);
-                          newEntBase = Math.max(0, newEntBase - salarySplitAdj.ent);
+                          const previousSavings = calculateMonthly({
+                            data: tempData,
+                            fixed,
+                            varExp: tempVar,
+                            months
+                          }).items[idx].prev;
+                          const savingsReduction = applySalarySavingsReduction({
+                            data: tempData[idx],
+                            amount: salarySplitAdj.save,
+                            previousSavings
+                          });
+                          if (!savingsReduction) {
+                            const available = Math.max(0, newSaveVal + saveExtras) + Math.max(0, previousSavings);
+                            setSalarySplitError(
+                              `Savings reduction for ${months[idx].name} exceeds available current and previous savings (${available.toFixed(0)} SEK). Reduce the savings adjustment or allocate more of the salary decrease to another category.`
+                            );
+                            return;
+                          }
+                          tempData[idx] = savingsReduction.data;
+                          newSaveVal = savingsReduction.data.save;
+                          newGrocBase = Math.max(0, newGrocBase + grocExtras - salarySplitAdj.groc) - grocExtras;
+                          newEntBase = Math.max(0, newEntBase + entExtras - salarySplitAdj.ent) - entExtras;
                         }
 
                         const newGrocTotal = newGrocBase + grocExtras;
@@ -2133,6 +2171,15 @@ return (
                         tempVar.grocBudg[idx] = newGrocBase;
                         tempVar.entBudg[idx] = newEntBase;
 
+                      }
+
+                      const projected = calculateMonthly({ data: tempData, fixed, varExp: tempVar, months }).items;
+                      const insufficientIdx = projected.findIndex((month, idx) =>
+                        idx >= sel && (tempData[idx].salarySavingsDraw ?? 0) > 0 && month.prev < -0.01
+                      );
+                      if (insufficientIdx !== -1) {
+                        setSalarySplitError(`Previous savings are insufficient for the planned draw in ${months[insufficientIdx].name}. Adjust the salary split or future plans.`);
+                        return;
                       }
 
                       setData(tempData);
@@ -2576,14 +2623,15 @@ return (
           {newExpenseSplit && (() => {
             const firstIdx = newExpenseSplit.expense.amts.findIndex(a => a > 0);
             const firstAmt = newExpenseSplit.expense.amts[firstIdx];
-            const baseFixedTotal = fixed.reduce((sum, f) => sum + f.amts[firstIdx], 0);
-            const availableAfterAdd = (data[firstIdx].inc + data[firstIdx].extraInc) - (baseFixedTotal + firstAmt);
+            const availableAfterAdd = computeAvailableBudget(firstIdx, data, fixed, currentIndex) - firstAmt;
+            const reduceBudget = (base: number, extras: number, amount: number) =>
+              Math.max(0, base + extras - amount) - extras;
             const grocExtras = (data[firstIdx].grocBonus || 0) + (data[firstIdx].grocExtra || 0);
             const entExtras = (data[firstIdx].entBonus || 0) + (data[firstIdx].entExtra || 0);
             const saveExtras = (data[firstIdx].saveBonus || 0) + (data[firstIdx].saveExtra || 0);
-            const postSave = Math.max(0, data[firstIdx].save - newExpenseSplit.split.save);
-            const postGrocBase = Math.max(0, varExp.grocBudg[firstIdx] - newExpenseSplit.split.groc);
-            const postEntBase = Math.max(0, varExp.entBudg[firstIdx] - newExpenseSplit.split.ent);
+            const postSave = reduceBudget(data[firstIdx].save, saveExtras, newExpenseSplit.split.save);
+            const postGrocBase = reduceBudget(varExp.grocBudg[firstIdx], grocExtras, newExpenseSplit.split.groc);
+            const postEntBase = reduceBudget(varExp.entBudg[firstIdx], entExtras, newExpenseSplit.split.ent);
             const postGrocTotal = postGrocBase + grocExtras;
             const postEntTotal = postEntBase + entExtras;
             const postSaveTotal = postSave + saveExtras;
@@ -2721,19 +2769,22 @@ return (
                             if (newExpenseSplit.expense.amts[i] > 0) {
                               dataSnapshots.push({ idx: i, data: { ...tempData[i] } });
                               varSnapshots.push({ idx: i, grocBudg: tempVar.grocBudg[i], entBudg: tempVar.entBudg[i] });
-                              tempData[i].save = Math.max(0, tempData[i].save - newExpenseSplit.split.save);
+                              const saveExtras = (tempData[i].saveBonus || 0) + (tempData[i].saveExtra || 0);
+                              const grocExtras = (tempData[i].grocBonus || 0) + (tempData[i].grocExtra || 0);
+                              const entExtras = (tempData[i].entBonus || 0) + (tempData[i].entExtra || 0);
+                              tempData[i].save = reduceBudget(tempData[i].save, saveExtras, newExpenseSplit.split.save);
                               tempData[i].defSave = tempData[i].save;
-                              tempVar.grocBudg[i] = Math.max(0, tempVar.grocBudg[i] - newExpenseSplit.split.groc);
-                              tempVar.entBudg[i] = Math.max(0, tempVar.entBudg[i] - newExpenseSplit.split.ent);
+                              tempVar.grocBudg[i] = reduceBudget(tempVar.grocBudg[i], grocExtras, newExpenseSplit.split.groc);
+                              tempVar.entBudg[i] = reduceBudget(tempVar.entBudg[i], entExtras, newExpenseSplit.split.ent);
                             }
                           }
                         } else {
                           dataSnapshots.push({ idx: firstIdx, data: { ...tempData[firstIdx] } });
                           varSnapshots.push({ idx: firstIdx, grocBudg: tempVar.grocBudg[firstIdx], entBudg: tempVar.entBudg[firstIdx] });
-                          tempData[firstIdx].save = Math.max(0, tempData[firstIdx].save - newExpenseSplit.split.save);
+                          tempData[firstIdx].save = reduceBudget(tempData[firstIdx].save, saveExtras, newExpenseSplit.split.save);
                           tempData[firstIdx].defSave = tempData[firstIdx].save;
-                          tempVar.grocBudg[firstIdx] = Math.max(0, tempVar.grocBudg[firstIdx] - newExpenseSplit.split.groc);
-                          tempVar.entBudg[firstIdx] = Math.max(0, tempVar.entBudg[firstIdx] - newExpenseSplit.split.ent);
+                          tempVar.grocBudg[firstIdx] = reduceBudget(tempVar.grocBudg[firstIdx], grocExtras, newExpenseSplit.split.groc);
+                          tempVar.entBudg[firstIdx] = reduceBudget(tempVar.entBudg[firstIdx], entExtras, newExpenseSplit.split.ent);
                         }
 
                         const fixedWithNew = [...tempFixed, newExpenseSplit.expense];
@@ -3085,6 +3136,11 @@ return (
               viewMode={budgetsViewMode}
               onViewModeChange={setBudgetsViewMode}
             />
+            {(data[sel].salarySavingsDraw ?? 0) > 0 && (
+              <p className="text-sm text-muted-foreground">
+                {(data[sel].salarySavingsDraw ?? 0).toFixed(0)} SEK from previous savings funds this month&apos;s budget.
+              </p>
+            )}
 
             <SetBudgetsModal
               open={setBudgetsOpen}
@@ -3092,6 +3148,7 @@ return (
               months={months}
               data={data}
               fixed={fixed}
+              includePreviousSavingsFrom={currentIndex}
               current={currentBudgetTotals}
               onApply={handleApplySetBudgets}
               onCancel={() => setSetBudgetsOpen(false)}
@@ -3103,20 +3160,20 @@ return (
             <UtilityCardsRow
               totalSavings={cur.totSave}
               previousSavings={cur.prev}
-              currentSavings={cur.save}
+              currentSavings={cur.actSave}
               withdrawAmount={withdrawAmount}
               onWithdrawAmountChange={setWithdrawAmount}
               onWithdraw={(amount, prevSavings, curSavings, onSuccess) => {
                 const n = [...data];
                 if (amount <= prevSavings) {
-                  n[sel].prev = prevSavings - amount;
+                  n[sel].prev = prevSavings - amount + (n[sel].salarySavingsDraw ?? 0);
                   n[sel].prevManual = true;
                 } else {
                   const fromPrev = prevSavings;
                   const fromCurrent = amount - fromPrev;
-                  n[sel].prev = 0;
+                  n[sel].prev = n[sel].salarySavingsDraw ?? 0;
                   n[sel].prevManual = true;
-                  n[sel].save = Math.max(0, curSavings - fromCurrent);
+                  n[sel].save = Math.max(0, curSavings - fromCurrent) - (n[sel].saveBonus ?? 0) - (n[sel].saveExtra ?? 0);
                 }
                 setData(n);
                 setHasChanges(true);
@@ -3143,7 +3200,10 @@ return (
                   <span className="h-2 w-10 rounded-full bg-amber-500" aria-hidden />
                   <h3 className="text-sm sm:text-base font-semibold tracking-tight text-foreground">Fixed Expenses</h3>
                 </div>
-                <button onClick={()=>setShowAdd(!showAdd)} className="w-full sm:w-auto bg-amber-600 text-white px-3 py-2 rounded-lg hover:bg-amber-700 active:bg-amber-800 flex items-center justify-center gap-2 shadow-sm transition-all text-sm font-semibold">
+                <button onClick={()=>{
+                  setShowAdd(!showAdd);
+                  if (!showAdd) setNewExp(prev => ({ ...prev, start: currentIndex }));
+                }} className="w-full sm:w-auto bg-amber-600 text-white px-3 py-2 rounded-lg hover:bg-amber-700 active:bg-amber-800 flex items-center justify-center gap-2 shadow-sm transition-all text-sm font-semibold">
                   <Plus size={16}/>Add Expense
                 </button>
               </div>
@@ -3176,8 +3236,11 @@ return (
                 <option value="2">Every 2 months</option>
                 <option value="3">Every 3 months</option>
               </select>
-              <select value={newExp.start} onChange={(e)=>setNewExp({...newExp,start:parseInt(e.target.value)})} className="h-9 px-3 text-sm border border-border rounded-lg focus:border-amber-600 focus:ring-2 focus:ring-amber-100 transition-all text-foreground">
-                {months.slice(0,12).map((m,i)=><option key={i} value={i}>{m.name}</option>)}
+              <select value={newExp.start} onChange={(e)=>setNewExp({...newExp,start:parseInt(e.target.value, 10)})} className="h-9 px-3 text-sm border border-border rounded-lg focus:border-amber-600 focus:ring-2 focus:ring-amber-100 transition-all text-foreground">
+                {months.slice(currentIndex).map((m,i)=>{
+                  const monthIndex = currentIndex + i;
+                  return <option key={monthIndex} value={monthIndex}>{m.name}</option>;
+                })}
               </select>
               {newExp.type!=='once' && (
                 <input
@@ -3219,7 +3282,7 @@ return (
                       applyToAll: false
                     });
                     setNewExpenseSplitError('');
-                    setNewExp({name:'',amt:0,type:'monthly',start:0,duration:''});
+                    setNewExp({name:'',amt:0,type:'monthly',start:currentIndex,duration:''});
                     setShowAdd(false);
                   };
                   // Check for duplicate names only for the same month start

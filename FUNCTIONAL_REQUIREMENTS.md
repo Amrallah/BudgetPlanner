@@ -96,7 +96,7 @@ The **Finance Dashboard** is a personal financial planning application that mode
 ### F3: Strict Budget Balance Validation
 - **Rule:** `savingsBudget + groceriesBudget + entertainmentBudget === availableBalance` (exactly)
 - **Enforcement:** Blocks save and shows list of problematic months
-- **Available Balance:** `income + extraInc + rolloverIncome - fixedExpenses`
+- **Available Balance:** Before the active salary month, retain the legacy calculation. From the active salary month forward, use `income + extraInc + rolloverIncome + openingPreviousSavings - plannedFixedExpenses`. Opening previous savings is included once in the savings allocation; `salarySavingsDraw` records a reduction of that savings balance and is not added again.
 - **Extras Tracking:** Bonus/extra fields are historical/analytics-only (see Data Model) but are still summed into each category's live total for this validation, since the base is what absorbs all edits/compensation (see F3.1 below) - so the sum stays exact.
 - **Formula:** `(baseGrocBudget + grocBonus + grocExtra) + (baseEntBudget + entBonus + entExtra) + (baseSavings + saveBonus + saveExtra) === available`
 
@@ -147,6 +147,8 @@ The **Finance Dashboard** is a personal financial planning application that mode
 - **Simulation:** System validates entire change set before allowing save
 
 ### F7: Salary Adjustments with Split Modal
+
+- For salary decreases assigned to savings, reduce the current month's total savings allocation (including bonus and extra) first. Any remainder is drawn from previous savings and added to that month's available budget. Reject the split if available savings are insufficient; future-month splits are checked against the projected savings remaining in each month.
 - **Trigger:** User changes income value and onBlur detects difference
 - **Modal Shows (centered popup overlay, see F6.1):**
   - Old salary vs new salary amount
@@ -455,6 +457,7 @@ if source === 'prev' (using previous savings):
   entExtra: number;               // HISTORICAL/ANALYTICS ONLY: extra income originally allocated to entertainment (see saveBonus note above)
   saveExtra: number;              // HISTORICAL/ANALYTICS ONLY: extra income originally allocated to savings (see saveBonus note above)
   rolloverIncome?: number;        // Manual/auto rollover carryover added to available
+  salarySavingsDraw?: number;     // Previous savings used to cover a salary reduction
   rolloverProcessed: boolean;     // Has 5-day rollover already happened?
   monthLocked?: boolean;          // View-only after manual/auto rollover
   entBudgLocked?: boolean;        // Legacy partial-lock flag
@@ -711,7 +714,8 @@ for each month i (0-59):
 ### Algorithm 2: Budget Balance Validation
 ```
 for each month i:
-  available = data[i].inc + data[i].extraInc + (data[i].rolloverIncome || 0) - fixedExpenses[i]
+  available = legacyAvailable(i) before the active salary month
+  available = data[i].inc + data[i].extraInc + (data[i].rolloverIncome || 0) + openingPreviousSavings(i) - fixedExpenses[i] from the active salary month forward
   
   grocTotal = varExp.grocBudg[i] + data[i].grocBonus + data[i].grocExtra
   entTotal = varExp.entBudg[i] + data[i].entBonus + data[i].entExtra

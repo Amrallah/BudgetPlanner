@@ -52,6 +52,8 @@ export type DataItem = {
   entExtra?: number;
   saveExtra?: number;
   rolloverIncome?: number;
+  /** Previous savings allocated to cover salary reductions in this month. */
+  salarySavingsDraw?: number;
   rolloverProcessed: boolean;
   /** When true, the month is view-only (used after manual/auto rollover). */
   monthLocked?: boolean;
