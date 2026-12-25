@@ -75,7 +75,7 @@ export const getPayPeriodLabelDate = (anchor: Date): Date => {
 // `name` is labeled after the calendar month containing most of its days (see
 // getCycleLabelDate), while `date`/`day` remain the actual payday used for all
 // chronological comparisons (isPassed, rollover, current-month resolution).
-const generateMonths = (count: number, start: Date): MonthItem[] => {
+export const generateMonths = (count: number, start: Date): MonthItem[] => {
   const day = start.getDate();
   return Array.from({ length: count }, (_, i) => {
     const totalMonth = start.getMonth() + i;
@@ -93,7 +93,7 @@ const generateMonths = (count: number, start: Date): MonthItem[] => {
 // current calendar month hasn't happened yet, the previous month is still
 // the active one. Falls back to index 0 if even the first month is in the
 // future, or the last index if the whole range is in the past.
-const getCurrentMonthIndex = (monthsList: MonthItem[]): number => {
+export const getCurrentMonthIndex = (monthsList: MonthItem[]): number => {
   if (monthsList.length === 0) return 0;
   const now = new Date();
   let idx = 0;

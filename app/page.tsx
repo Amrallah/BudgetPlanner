@@ -37,7 +37,7 @@ import { calculateMonthly } from "@/lib/calc";
 import { applySetBudgets } from "@/lib/setBudgets";
 import { computeAvailableBudget, computePlannedSavings } from "@/lib/budgetBalance";
 import { applySalarySavingsReduction } from "@/lib/salarySavings";
-import { advanceSalaryMonth, type RolloverChoice } from "@/lib/salaryRollover";
+import { advanceSalaryMonth, hasPendingBudgetRollover, type RolloverChoice } from "@/lib/salaryRollover";
 import { sanitizeNumberInput, validateSplit, applyPendingToFixed } from '@/lib/uiHelpers';
 import { computeFixedExpenseAmts } from '@/lib/newExpenseAmts';
 import { signOut } from 'firebase/auth';
@@ -78,6 +78,7 @@ export default function FinancialPlanner() {
     setAutoRollover,
     planStartDate,
     salaryDay,
+    savingsStartIndex,
     setSalaryDay,
     resetPlanAnchor,
     hydrated: financialHydrated,
@@ -213,7 +214,7 @@ export default function FinancialPlanner() {
 
   const { validateBudgetBalance, checkForIssues, evaluateManualRebalance } = useBudgetValidation({
     data, varExp, fixed, months, hydrated: financialHydrated,
-    includePreviousSavingsFrom: currentIndex
+    includePreviousSavingsFrom: savingsStartIndex
   });
   const [transEdit, setTransEdit] = useState<TransactionEdit>({ idx: null, value: '' });
   const [compModalState, setCompModalState] = useState<{
@@ -612,8 +613,8 @@ export default function FinancialPlanner() {
   }, [editingGroc, editingEnt]);
 
   const calcResult = useMemo(() => calculateMonthly({
-    data, fixed, varExp, months, now: new Date(), includePreviousSavingsFrom: currentIndex
-  }), [data, fixed, varExp, months, currentIndex]);
+    data, fixed, varExp, months, now: new Date(), includePreviousSavingsFrom: savingsStartIndex
+  }), [data, fixed, varExp, months, savingsStartIndex]);
   const calc = calcResult.items;
 
   
@@ -626,7 +627,7 @@ export default function FinancialPlanner() {
     const nextData = data.map(d => ({ ...d }));
     let changed = false;
     calc.forEach((monthData, i) => {
-      if (i === 0 || nextData[i].rolloverProcessed) return;
+      if (!hasPendingBudgetRollover(nextData, i)) return;
       
       const rolloverDate = new Date(monthData.date);
       rolloverDate.setDate(rolloverDate.getDate() + 5);
@@ -665,9 +666,9 @@ export default function FinancialPlanner() {
     const saveExtra = data[sel].saveExtra || 0;
     const saveBonus = data[sel].saveBonus || 0;
     const saveBase = data[sel].save;
-    const savingsIsDerived = sel >= currentIndex;
+    const savingsIsDerived = sel >= savingsStartIndex;
     const savingsTotal = savingsIsDerived
-      ? computePlannedSavings(sel, data, varExp, fixed, currentIndex)
+      ? computePlannedSavings(sel, data, varExp, fixed, savingsStartIndex)
       : saveBase + saveBonus + saveExtra;
     // Only show the "Base X" breakdown when base is non-negative - once compensation/edits have
     // pulled more than the base itself (base goes negative), showing "Base -100" is confusing;
@@ -687,16 +688,16 @@ export default function FinancialPlanner() {
       previousValue: cur.prev,
       previousEditable: editPrev && !isMonthLocked
     };
-  }, [cur.prev, currentIndex, data, editPrev, fixed, isMonthLocked, sel, varExp]);
+  }, [cur.prev, savingsStartIndex, data, editPrev, fixed, isMonthLocked, sel, varExp]);
 
   // Current TOTALS (base + bonus + extra) for the selected month, used to seed the Set Budgets modal.
   const currentBudgetTotals = useMemo(() => ({
     groc: varExp.grocBudg[sel] + data[sel].grocBonus + (data[sel].grocExtra || 0),
     ent: varExp.entBudg[sel] + data[sel].entBonus + (data[sel].entExtra || 0),
-    save: sel >= currentIndex
-      ? computePlannedSavings(sel, data, varExp, fixed, currentIndex)
+    save: sel >= savingsStartIndex
+      ? computePlannedSavings(sel, data, varExp, fixed, savingsStartIndex)
       : data[sel].save + (data[sel].saveBonus || 0) + (data[sel].saveExtra || 0)
-  }), [currentIndex, data, fixed, sel, varExp]);
+  }), [savingsStartIndex, data, fixed, sel, varExp]);
 
   const handleApplySetBudgets = (payload: SetBudgetsPayload) => {
     const { data: nextData, varExp: nextVar } = applySetBudgets({
@@ -706,7 +707,7 @@ export default function FinancialPlanner() {
       data,
       varExp,
       fixed,
-      includePreviousSavingsFrom: currentIndex
+      includePreviousSavingsFrom: savingsStartIndex
     });
     setData(nextData);
     setVarExp(nextVar);
@@ -1411,7 +1412,7 @@ export default function FinancialPlanner() {
       data,
       varExp,
       fixed,
-      includePreviousSavingsFrom: currentIndex
+      includePreviousSavingsFrom: savingsStartIndex
     });
 
     setData(tempData);
@@ -1635,10 +1636,16 @@ export default function FinancialPlanner() {
 
     try {
       if (user) {
-        await saveData();
+        const saved = await saveData({ data: result.data, varExp: result.varExp });
+        if (!saved?.success) {
+          setRolloverError(saved?.error ?? 'Failed to save the new salary month.');
+          setRolloverConfirmOpen(true);
+        }
       }
     } catch (err) {
       console.error('Failed to save manual rollover', err);
+      setRolloverError(err instanceof Error ? err.message : 'Failed to save the new salary month.');
+      setRolloverConfirmOpen(true);
     }
   };
 
@@ -2156,7 +2163,7 @@ return (
                             data: tempData[idx],
                             amount: salarySplitAdj.save,
                             previousSavings,
-                            currentSavingsIncludesPrevious: idx >= currentIndex
+                            currentSavingsIncludesPrevious: idx >= savingsStartIndex
                           });
                           if (!savingsReduction) {
                             const available = Math.max(0, newSaveVal + saveExtras) + Math.max(0, previousSavings);
@@ -2179,7 +2186,7 @@ return (
                           // from the same available-balance formula used by validation so carried
                           // savings cannot leave the old total in place.
                           const availableAfterSalaryChange = computeAvailableBudget(
-                            idx, tempData, fixed, currentIndex, tempVar
+                            idx, tempData, fixed, savingsStartIndex, tempVar
                           );
                           newSaveTotal = availableAfterSalaryChange - newGrocTotal - newEntTotal;
                           newSaveVal = newSaveTotal - saveExtras;
@@ -2649,7 +2656,7 @@ return (
           {newExpenseSplit && (() => {
             const firstIdx = newExpenseSplit.expense.amts.findIndex(a => a > 0);
             const firstAmt = newExpenseSplit.expense.amts[firstIdx];
-            const availableAfterAdd = computeAvailableBudget(firstIdx, data, fixed, currentIndex, varExp) - firstAmt;
+            const availableAfterAdd = computeAvailableBudget(firstIdx, data, fixed, savingsStartIndex, varExp) - firstAmt;
             const reduceBudget = (base: number, extras: number, amount: number) =>
               Math.max(0, base + extras - amount) - extras;
             const grocExtras = (data[firstIdx].grocBonus || 0) + (data[firstIdx].grocExtra || 0);
@@ -3175,7 +3182,7 @@ return (
               data={data}
               varExp={varExp}
               fixed={fixed}
-              includePreviousSavingsFrom={currentIndex}
+              includePreviousSavingsFrom={savingsStartIndex}
               current={currentBudgetTotals}
               onApply={handleApplySetBudgets}
               onCancel={() => setSetBudgetsOpen(false)}
@@ -3645,8 +3652,8 @@ return (
                     for (let i = 0; i < 60; i++) {
                       const grocTotal = (varExp.grocBudg[i] || 0) + (simulated.data[i].grocBonus || 0) + (simulated.data[i].grocExtra || 0);
                       const entTotal = (varExp.entBudg[i] || 0) + (simulated.data[i].entBonus || 0) + (simulated.data[i].entExtra || 0);
-                      const saveTotal = i >= currentIndex
-                        ? computePlannedSavings(i, simulated.data, varExp, simulated.fixed, currentIndex)
+                      const saveTotal = i >= savingsStartIndex
+                        ? computePlannedSavings(i, simulated.data, varExp, simulated.fixed, savingsStartIndex)
                         : (simulated.data[i].save || 0) + (simulated.data[i].saveBonus || 0) + (simulated.data[i].saveExtra || 0);
                       const balanceCheck = validateBudgetBalance(i, saveTotal, grocTotal, entTotal, {
                         dataOverride: simulated.data, varOverride: varExp, fixedOverride: simulated.fixed

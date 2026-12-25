@@ -17,6 +17,11 @@ type Params = {
   choice: RolloverChoice;
 };
 
+export function hasPendingBudgetRollover(data: DataItem[], destinationIdx: number): boolean {
+  return destinationIdx > 0 && !data[destinationIdx - 1].monthLocked &&
+    !data[destinationIdx].rolloverProcessed;
+}
+
 export function advanceSalaryMonth({ data, varExp, currentIdx, choice }: Params): SalaryRolloverResult {
   // Clamp bounds first
   if (currentIdx >= 59) {

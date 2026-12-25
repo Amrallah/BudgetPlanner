@@ -31,6 +31,22 @@ const makeValidDoc = (): FinancialDoc => ({
 });
 
 describe('validators', () => {
+  it('preserves rollover money, locks and savings draws when reading a saved document', () => {
+    const doc = makeValidDoc();
+    Object.assign(doc.data[0], {
+      rolloverIncome: -250, salarySavingsDraw: 100, monthLocked: true, entBudgLocked: true
+    });
+    const result = validateFinancialDoc(doc);
+    expect(result.valid).toBe(true);
+    expect(result.value.data[0]).toMatchObject({
+      rolloverIncome: -250, salarySavingsDraw: 100, monthLocked: true, entBudgLocked: true
+    });
+  });
+  it.each([-1, 60, 1.5, '0', null])('reports an invalid savings cutover (%s)', savingsStartIndex => {
+    const result = validateFinancialDoc({ ...makeValidDoc(), savingsStartIndex });
+    expect(result.valid).toBe(false);
+    expect(result.errors).toContain('FinancialDoc: savingsStartIndex must be an integer from 0 to 59');
+  });
   it('accepts a valid financial document', () => {
     const doc = makeValidDoc();
     const result = validateFinancialDoc(doc);

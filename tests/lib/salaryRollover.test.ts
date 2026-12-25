@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { advanceSalaryMonth } from '../../lib/salaryRollover';
+import { advanceSalaryMonth, hasPendingBudgetRollover } from '../../lib/salaryRollover';
 import type { DataItem, VarExp } from '../../lib/types/core';
 
 function baseState(): { data: DataItem[]; varExp: VarExp } {
@@ -26,6 +26,16 @@ function baseState(): { data: DataItem[]; varExp: VarExp } {
 }
 
 describe('advanceSalaryMonth', () => {
+  it('keeps ordinary rollover eligible but never repeats a manually closed month transfer', () => {
+    const { data, varExp } = baseState();
+    expect(hasPendingBudgetRollover(data, 0)).toBe(false);
+    expect(hasPendingBudgetRollover(data, 1)).toBe(true);
+    const res = advanceSalaryMonth({ data, varExp, currentIdx: 0, choice: 'carryToSavings' });
+    expect(hasPendingBudgetRollover(res.data, 1)).toBe(false);
+    expect(hasPendingBudgetRollover(res.data, 2)).toBe(true);
+    data[1].rolloverProcessed = true;
+    expect(hasPendingBudgetRollover(data, 1)).toBe(false);
+  });
   it('blocks at month 59', () => {
     const { data, varExp } = baseState();
     const res = advanceSalaryMonth({ data, varExp, currentIdx: 59, choice: 'carryToSavings' });

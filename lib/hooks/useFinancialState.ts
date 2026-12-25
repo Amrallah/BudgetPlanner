@@ -12,7 +12,7 @@ import { Timestamp } from 'firebase/firestore';
 import { useAuth } from '@/components/AuthProvider';
 import { getFinancialData } from '@/lib/finance';
 import { saveFinancialDataSafe } from '@/lib/financeSafe';
-import { DEFAULT_START_DATE, resolveSalaryAnchorDate } from '@/lib/hooks/useMonthSelection';
+import { DEFAULT_START_DATE, generateMonths, getCurrentMonthIndex, resolveSalaryAnchorDate } from '@/lib/hooks/useMonthSelection';
 import type { DataItem, FixedExpense, VarExp, Transactions, SerializedTransactions, LegacyTransactions, Tx, ExtraAlloc } from '@/lib/types';
 
 // Formats a Date as a yyyy-MM-dd string (local time, no timezone conversion).
@@ -70,6 +70,7 @@ export function useFinancialState() {
   // Day of month (1-31) the user gets paid. Defaults to 25 (legacy behavior) until
   // loaded from Firestore, or changed by the user during setup.
   const [salaryDay, setSalaryDay] = useState<number>(DEFAULT_SALARY_DAY);
+  const [savingsStartIndex, setSavingsStartIndex] = useState(0);
   // Fixed anchor for the user's 60-month plan once known: either the persisted
   // `startDate`, or the legacy Dec 25, 2025 constant for documents saved before
   // this field existed. Null only while a brand-new user hasn't saved yet, in
@@ -88,6 +89,7 @@ export function useFinancialState() {
   const resetPlanAnchor = useCallback(() => {
     setPlanStartDateBase(null);
     setSalaryDay(DEFAULT_SALARY_DAY);
+    setSavingsStartIndex(0);
   }, []);
 
   // Loading and error state
@@ -182,6 +184,7 @@ export function useFinancialState() {
         setTransactions(createEmptyTransactions());
         setAutoRollover(false);
         setSalaryDay(DEFAULT_SALARY_DAY);
+        setSavingsStartIndex(0);
         setPlanStartDateBase(null);
         setLastSaved(null);
         setBaseUpdatedAt(null);
@@ -249,7 +252,10 @@ export function useFinancialState() {
           // Existing documents saved before per-user plan start dates were introduced
           // don't have `startDate` yet; fall back to the legacy fixed anchor so their
           // month-indexed data (fixed expenses, budgets, etc.) stays aligned.
-          setPlanStartDateBase(saved.startDate ? new Date(`${saved.startDate}T00:00:00`) : DEFAULT_START_DATE);
+          const startDate = saved.startDate ? new Date(`${saved.startDate}T00:00:00`) : DEFAULT_START_DATE;
+          setPlanStartDateBase(startDate);
+          // Migrate legacy history once, then persist the cutover instead of moving it on payday.
+          setSavingsStartIndex(saved.savingsStartIndex ?? getCurrentMonthIndex(generateMonths(60, startDate)));
           setLastSaved((saved.updatedAt as Timestamp | undefined)?.toDate?.() ?? null);
           setBaseUpdatedAt((saved.updatedAt as Timestamp | null | undefined) ?? null);
         } else {
@@ -263,6 +269,7 @@ export function useFinancialState() {
           setTransactions(createEmptyTransactions());
           setAutoRollover(false);
           setSalaryDay(DEFAULT_SALARY_DAY);
+          setSavingsStartIndex(0);
           setPlanStartDateBase(null);
         }
       } catch (err) {
@@ -307,6 +314,7 @@ export function useFinancialState() {
         // anchor month never shifts under the user's existing month-indexed data.
         startDate: toDateOnlyString(planStartDate),
         salaryDay,
+        savingsStartIndex,
         transactions: serializeTransactions(overrides?.transactions ?? transactions)
       };
 
@@ -333,7 +341,7 @@ export function useFinancialState() {
       
       return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
     }
-  }, [user, data, fixed, varExp, autoRollover, planStartDate, salaryDay, transactions, baseUpdatedAt, serializeTransactions, sanitizeForFirestore]);
+  }, [user, data, fixed, varExp, autoRollover, planStartDate, salaryDay, savingsStartIndex, transactions, baseUpdatedAt, serializeTransactions, sanitizeForFirestore]);
 
   return {
     // Core state
@@ -349,6 +357,7 @@ export function useFinancialState() {
     setAutoRollover,
     planStartDate,
     salaryDay,
+    savingsStartIndex,
     setSalaryDay,
     resetPlanAnchor,
     

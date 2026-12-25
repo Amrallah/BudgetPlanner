@@ -123,6 +123,8 @@ export type FinancialDoc = {
   /** Day of month (1-31) the user gets paid. Defaults to 25 (legacy behavior) when absent.
    *  Used to determine which "salary month" is currently active. */
   salaryDay?: number;
+  /** Fixed cutover to cumulative savings; must not move on payday. */
+  savingsStartIndex?: number;
   updatedAt?: unknown;
 };
 

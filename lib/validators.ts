@@ -75,7 +75,11 @@ export const validateDataItem = (raw: unknown, idx: number): ValidationResult<Da
     grocExtra: isNumber(obj.grocExtra) ? obj.grocExtra : 0,
     entExtra: isNumber(obj.entExtra) ? obj.entExtra : 0,
     saveExtra: isNumber(obj.saveExtra) ? obj.saveExtra : 0,
-    rolloverProcessed: isBoolean(obj.rolloverProcessed) ? obj.rolloverProcessed : false
+    rolloverProcessed: isBoolean(obj.rolloverProcessed) ? obj.rolloverProcessed : false,
+    rolloverIncome: isNumber(obj.rolloverIncome) ? obj.rolloverIncome : undefined,
+    salarySavingsDraw: isNumber(obj.salarySavingsDraw) ? obj.salarySavingsDraw : 0,
+    monthLocked: isBoolean(obj.monthLocked) ? obj.monthLocked : undefined,
+    entBudgLocked: isBoolean(obj.entBudgLocked) ? obj.entBudgLocked : undefined
   };
 
   const requiredNumbers: Array<[keyof DataItem, string]> = [
@@ -193,6 +197,12 @@ export const validateFinancialDoc = (raw: unknown): ValidationResult<FinancialDo
 
   const salaryDayRaw = (raw as Record<string, unknown>).salaryDay;
   const salaryDay = isNumber(salaryDayRaw) && salaryDayRaw >= 1 && salaryDayRaw <= 31 ? salaryDayRaw : undefined;
+  const savingsStartIndexRaw = raw.savingsStartIndex;
+  const savingsStartIndex = isNumber(savingsStartIndexRaw) && Number.isInteger(savingsStartIndexRaw) &&
+    savingsStartIndexRaw >= 0 && savingsStartIndexRaw < 60 ? savingsStartIndexRaw : undefined;
+  if (savingsStartIndexRaw !== undefined && savingsStartIndex === undefined) {
+    errors.push('FinancialDoc: savingsStartIndex must be an integer from 0 to 59');
+  }
 
   return {
     valid: errors.length === 0,
@@ -205,6 +215,7 @@ export const validateFinancialDoc = (raw: unknown): ValidationResult<FinancialDo
       autoRollover: isBoolean(raw.autoRollover) ? raw.autoRollover : false,
       startDate,
       salaryDay,
+      savingsStartIndex,
       updatedAt: (raw as Record<string, unknown>).updatedAt
     }
   };

@@ -42,8 +42,8 @@ export function computeOpeningSavings(
 /**
  * Money available to split across the 3 budgets in a given month.
  *
- * `includePreviousSavingsFrom` is the in-memory cutover index. Months before it
- * retain the legacy behavior; current and future months include carried savings.
+ * `includePreviousSavingsFrom` is the persisted cutover index. Months before it
+ * retain legacy behavior; months from it onward include carried savings.
  */
 export function computeAvailableBudget(
   monthIdx: number,

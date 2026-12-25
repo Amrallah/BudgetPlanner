@@ -24,6 +24,10 @@ import { saveFinancialDataSafe } from '../../lib/financeSafe';
 import { useAuth } from '../../components/AuthProvider';
 import { Timestamp } from 'firebase/firestore';
 import { useFinancialState } from '../../lib/hooks/useFinancialState';
+import { calculateMonthly } from '../../lib/calc';
+import { advanceSalaryMonth, hasPendingBudgetRollover } from '../../lib/salaryRollover';
+import { generateMonths } from '../../lib/hooks/useMonthSelection';
+import { validateFinancialDoc } from '../../lib/validators';
 
 describe('useFinancialState Hook - TDD Test Suite', () => {
   beforeEach(() => {
@@ -106,6 +110,7 @@ describe('useFinancialState Hook - TDD Test Suite', () => {
         entExtra: item.entExtra !== undefined ? item.entExtra : 0,
         saveExtra: item.saveExtra !== undefined ? item.saveExtra : 0,
         rolloverIncome: item.rolloverIncome !== undefined ? item.rolloverIncome : undefined,
+        salarySavingsDraw: item.salarySavingsDraw ?? 0,
         monthLocked: item.monthLocked !== undefined ? item.monthLocked : undefined,
         entBudgLocked: item.entBudgLocked !== undefined ? item.entBudgLocked : undefined
       }));
@@ -170,6 +175,86 @@ describe('useFinancialState Hook - TDD Test Suite', () => {
   describe('BUG FIX: per-user plan start date (registration month)', () => {
     afterEach(() => {
       vi.useRealTimers();
+    });
+
+    describe('early salary rollover across payday', () => {
+      afterEach(() => vi.useRealTimers());
+
+      it.each(['carryToSavings', 'carryToBudgets'] as const)(
+        'preserves savings, balance and transactions after saving and reloading on payday (%s)',
+        async choice => {
+          vi.useFakeTimers({ shouldAdvanceTime: true });
+          vi.setSystemTime(new Date(2026, 11, 23));
+          const data: DataItem[] = Array.from({ length: 60 }, () => ({
+            inc: 10000, prev: null, prevManual: false, save: 2000, defSave: 2000,
+            extraInc: 0, grocBonus: 0, entBonus: 0, rolloverProcessed: false
+          }));
+          data[0].prev = 5000;
+          const varExp: VarExp = {
+            grocBudg: Array(60).fill(2000), grocSpent: Array(60).fill(0),
+            entBudg: Array(60).fill(1000), entSpent: Array(60).fill(0)
+          };
+          varExp.grocSpent[0] = 1500;
+          varExp.entSpent[0] = 800;
+          (useAuth as ReturnType<typeof vi.fn>).mockReturnValue({
+            user: { uid: 'early-payday' }, loading: false
+          });
+          vi.mocked(getFinancialData).mockResolvedValue({
+            data, varExp, fixed: [], startDate: '2026-11-25'
+          });
+          vi.mocked(saveFinancialDataSafe).mockResolvedValue(Timestamp.now());
+          const first = renderHook(() => useFinancialState());
+          await waitFor(() => expect(first.result.current.hydrated).toBe(true));
+          expect(first.result.current.savingsStartIndex).toBe(0);
+          const advanced = advanceSalaryMonth({
+            data: first.result.current.data, varExp: first.result.current.varExp,
+            currentIdx: 0, choice
+          });
+          expect(advanced.status).toBe('ok');
+          advanced.varExp.grocSpent[1] = 300;
+          advanced.varExp.entSpent[1] = 100;
+          const transactions = {
+            ...first.result.current.transactions,
+            groc: first.result.current.transactions.groc.map((tx, i) =>
+              i === 1 ? [{ amt: 300, ts: new Date().toISOString() }] : tx)
+          };
+          await act(async () => {
+            await first.result.current.saveData({
+              data: advanced.data, varExp: advanced.varExp, transactions
+            });
+          });
+          const payload = vi.mocked(saveFinancialDataSafe).mock.calls[0][1];
+          const persisted = validateFinancialDoc(payload).value;
+          expect(persisted.savingsStartIndex).toBe(0);
+          expect(persisted.data[0].monthLocked).toBe(true);
+          expect(persisted.data[1].rolloverIncome).toBe(700);
+          const months = generateMonths(60, new Date(2026, 10, 25));
+          const before = calculateMonthly({
+            data: persisted.data, fixed: [], varExp: persisted.varExp, months,
+            includePreviousSavingsFrom: first.result.current.savingsStartIndex
+          }).items;
+          expect(before[0].totSave).toBe(12000);
+          expect(before[1].bal).toBe(22300);
+          expect(before[1].totSave).toBe(choice === 'carryToSavings' ? 19700 : 19000);
+          first.unmount();
+          vi.setSystemTime(new Date(2026, 11, 25));
+          vi.mocked(getFinancialData).mockResolvedValue(persisted);
+          const second = renderHook(() => useFinancialState());
+          await waitFor(() => expect(second.result.current.hydrated).toBe(true));
+          expect(second.result.current.savingsStartIndex).toBe(0);
+          const after = calculateMonthly({
+            data: second.result.current.data, fixed: [], varExp: second.result.current.varExp,
+            months, includePreviousSavingsFrom: second.result.current.savingsStartIndex
+          }).items;
+          expect(after.map(({ prev, actSave, totSave, bal }) => ({ prev, actSave, totSave, bal })))
+            .toEqual(before.map(({ prev, actSave, totSave, bal }) => ({ prev, actSave, totSave, bal })));
+          expect(after[1].hasRollover).toBe(false);
+          expect(second.result.current.transactions.groc[1]).toEqual(transactions.groc[1]);
+          vi.setSystemTime(new Date(2026, 11, 30));
+          expect(hasPendingBudgetRollover(second.result.current.data, 1)).toBe(false);
+          second.unmount();
+        }
+      );
     });
 
     it('anchors a brand-new user (no saved document) to their current salary cycle, not a fixed past date', async () => {

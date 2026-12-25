@@ -9,6 +9,7 @@ import type {
   CalculationResult
 } from './types';
 import { computePlannedSavings } from './budgetBalance';
+import { hasPendingBudgetRollover } from './salaryRollover';
 
 // Re-export types for backward compatibility
 export type {
@@ -188,7 +189,7 @@ export function calculateMonthly(params: {
       r.prevGrocRem = Math.max(0, res[i-1].grocBudg - res[i-1].grocSpent);
       r.prevEntRem = Math.max(0, res[i-1].entBudg - res[i-1].entSpent);
       const daysRemaining = getRolloverDaysRemaining(r.date, now);
-      r.hasRollover = r.passed && !data[i].rolloverProcessed && (r.prevGrocRem > 0 || r.prevEntRem > 0);
+      r.hasRollover = r.passed && hasPendingBudgetRollover(data, i) && (r.prevGrocRem > 0 || r.prevEntRem > 0);
       r.rolloverDaysRemaining = daysRemaining;
     } else {
       r.prevGrocRem = 0; r.prevEntRem = 0; r.hasRollover = false; r.rolloverDaysRemaining = null;

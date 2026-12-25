@@ -96,7 +96,7 @@ The **Finance Dashboard** is a personal financial planning application that mode
 ### F3: Strict Budget Balance Validation
 - **Rule:** `savingsBudget + groceriesBudget + entertainmentBudget === availableBalance` (exactly)
 - **Enforcement:** Blocks save and shows list of problematic months
-- **Available Balance:** Before the active salary month, retain the legacy calculation. From the active salary month forward, use `income + extraInc + rolloverIncome + openingPreviousSavings - plannedFixedExpenses`. Opening previous savings is included once in the savings allocation; `salarySavingsDraw` records a reduction of that savings balance and is not added again.
+- **Available Balance:** Before the persisted `savingsStartIndex`, retain the legacy calculation. From that index forward, use `income + extraInc + rolloverIncome + openingPreviousSavings - plannedFixedExpenses`. New plans start at index 0; existing documents without this field initialize it to the active salary month when loaded and persist it on save. This cutover never moves on payday, so closing a salary cycle cannot change historical savings or future balances. Opening previous savings is included once in the savings allocation; `salarySavingsDraw` records a reduction of that savings balance and is not added again.
 - **Extras Tracking:** Bonus/extra fields are historical/analytics-only (see Data Model) but are still summed into each category's live total for this validation, since the base is what absorbs all edits/compensation (see F3.1 below) - so the sum stays exact.
 - **Formula:** `(baseGrocBudget + grocBonus + grocExtra) + (baseEntBudget + entBonus + entExtra) + (baseSavings + saveBonus + saveExtra) === available`
 
@@ -343,7 +343,7 @@ The **Finance Dashboard** is a personal financial planning application that mode
 - **Manual Salary Month Rollover:**
   - Trigger: "Start new salary month" button
   - Choices: carry leftovers to next groc/ent budgets **or** move all leftovers to next month savings
-  - Effects: sets `rolloverProcessed=true`, locks month, sets `monthLocked`/`entBudgLocked`, adds leftover to next `rolloverIncome`, allocates per choice, resets next month spent to 0, advances selection and saves immediately
+  - Effects: sets `rolloverProcessed=true`, locks month, sets `monthLocked`/`entBudgLocked`, adds leftover to next `rolloverIncome`, allocates per choice, resets next month spent to 0, advances selection and saves the resulting state immediately. Saved rollover income and lock fields must survive document validation and reload. A manually locked source month is excluded from both automatic rollover and the next month's rollover prompt.
   - **Overspend handling (fixed Jul 2026):** groceries/entertainment overspend in the closing month is netted against underspend in the other category first; any remaining net overspend is NOT blocked or discarded - it's compensated automatically by deducting it from next month's `rolloverIncome` (and from savings for `carryToSavings`, or from `grocExtra`/`entExtra` for `carryToBudgets`), symmetric to how a positive leftover is added. This intentionally lets those next-month fields go negative rather than silently absorbing the overspend with no consequence. `lib/salaryRollover.ts` (`advanceSalaryMonth`).
   - Existing manual `grocExtra`/`entExtra` allocations on the next month (if any) are ADDED to, not replaced by, the new rollover leftover - both allocations are independent and legitimately additive.
 
