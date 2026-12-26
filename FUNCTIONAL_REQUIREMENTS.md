@@ -92,6 +92,10 @@ The **Finance Dashboard** is a personal financial planning application that mode
 - **Feedback:** "Saved {timestamp}" badge shows last successful save
 - **User Alert:** On success, shows confirmation: "All changes saved successfully!"
 - **Conflict Handling:** Detects remote changes with "Reload" and "Force" options
+- **JSON backup:** The dashboard can download the complete last-saved financial document
+  from Firestore in its REST document JSON format, without modifying it. Unsaved changes
+  are not included. An internet connection and an existing saved plan are required; errors
+  are shown instead of producing an incomplete backup. There is no in-app restore yet.
 
 ### F3: Strict Budget Balance Validation
 - **Rule:** `savingsBudget + groceriesBudget + entertainmentBudget === availableBalance` (exactly)
@@ -261,6 +265,11 @@ The **Finance Dashboard** is a personal financial planning application that mode
 - Form styling: `h-9` inputs with `placeholder:text-xs placeholder:text-slate-400` (smaller, subtle placeholders)
 - Type dropdown: "Once", "Monthly", "Every 2 months", "Every 3 months"
 - Duration field ("Repeat for how many months?"): only shown for recurring types ("Monthly"/"Every 2 months"/"Every 3 months"), hidden/ignored for "Once". Optional - left blank means the expense repeats until the end of the 60-month plan (original/legacy behavior, fully backward compatible). When set to N, the expense produces exactly N occurrences starting at Start Month, then reverts to 0 for all later months. Computed via the pure helper `computeFixedExpenseAmts` in `lib/newExpenseAmts.ts` (also used to keep the amts-generation logic unit-testable outside the page component).
+- Newly created expenses also persist the selected recurrence, start month, end month,
+  and planned amount for future extension. A one-month edit leaves that rule unchanged;
+  a future edit updates its amount, while deleting future payments ends the rule.
+  Existing expenses without recurrence information remain unchanged and will require
+  review before future extension. Extension itself is not implemented yet.
 - Add button: `h-9 px-4` (matching input heights for cohesive look)
 
 **Duplicate Detection:**
@@ -278,6 +287,8 @@ The **Finance Dashboard** is a personal financial planning application that mode
 - Shows old amount and new amount inputs
 - Scope options: "This month only", "This and future months", "Delete completely"
 - If amount changed: Triggers split allocation workflow
+- Amount changes applied to future months affect existing payments only; gaps and the
+  existing end of the schedule remain unchanged.
 - Multi-month scope adds to pendingChanges (requires user "Confirm" in main view)
 
 **Delete:**
@@ -341,8 +352,9 @@ The **Finance Dashboard** is a personal financial planning application that mode
   - "Show Rollover" link in analytics with amount and days remaining
 - **State:** `data[i].rolloverProcessed` flag prevents double-processing
 - **Manual Salary Month Rollover:**
-  - Trigger: "Start new salary month" button
-  - Choices: carry leftovers to next groc/ent budgets **or** move all leftovers to next month savings
+  - Trigger: "Start new salary month" button, shown only for the current payday-based month or the next unlocked month following an early manual advance.
+  - Choices: carry leftovers to next groc/ent budgets **or** move all leftovers to next month savings. If both full budgets are exactly spent, show a simple confirmation without these choices.
+  - Leftovers use total grocery and entertainment budgets, including their bonus and extra allocations.
   - Effects: sets `rolloverProcessed=true`, locks month, sets `monthLocked`/`entBudgLocked`, adds leftover to next `rolloverIncome`, allocates per choice, resets next month spent to 0, advances selection and saves the resulting state immediately. Saved rollover income and lock fields must survive document validation and reload. A manually locked source month is excluded from both automatic rollover and the next month's rollover prompt.
   - **Overspend handling (fixed Jul 2026):** groceries/entertainment overspend in the closing month is netted against underspend in the other category first; any remaining net overspend is NOT blocked or discarded - it's compensated automatically by deducting it from next month's `rolloverIncome` (and from savings for `carryToSavings`, or from `grocExtra`/`entExtra` for `carryToBudgets`), symmetric to how a positive leftover is added. This intentionally lets those next-month fields go negative rather than silently absorbing the overspend with no consequence. `lib/salaryRollover.ts` (`advanceSalaryMonth`).
   - Existing manual `grocExtra`/`entExtra` allocations on the next month (if any) are ADDED to, not replaced by, the new rollover leftover - both allocations are independent and legitimately additive.
@@ -639,9 +651,9 @@ polling can mask a same-commit race).
 ### W9: Manual Salary Month Rollover
 **Trigger:** User clicks "Start new salary month" in the header actions  
 **Flow:**
-1. Validate eligibility (not last month, not already processed); show inline error if blocked
-2. Modal presents two options: keep leftovers in their categories **or** move all leftovers to savings
-3. Compute leftovers = max(grocBudg - grocSpent, 0) + max(entBudg - entSpent, 0)
+1. Show the action only for the current salary month or next unlocked month after early advance; block the last month and processed months
+2. Confirm without allocation choices when both budgets are exactly spent; otherwise offer category or savings allocation
+3. Compute signed leftovers from each full budget (base + bonus + extra) minus its spending
 4. Set current month `rolloverProcessed = true`, `monthLocked = true`, `entBudgLocked = true`
 5. Add leftovers to next month `rolloverIncome`; allocate to next groc/ent extras or next savings based on selection
 6. Reset next month's spent tracking to 0; advance selection to next month

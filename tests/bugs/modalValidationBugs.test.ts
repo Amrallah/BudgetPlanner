@@ -10,7 +10,7 @@ import type { DataItem, FixedExpense, VarExp } from '@/lib/calc';
  */
 
 describe('Modal Validation Bugs - Regression Tests', () => {
-  const months = Array(12).fill(0).map((_, i) => ({ name: `Month ${i + 1}` }));
+  const months = Array(12).fill(0).map((_, i) => ({ name: `Month ${i + 1}`, date: new Date(2026, i, 1), day: 1 }));
 
   describe('Bug 1: New Expense Modal - Missing saveExtra', () => {
     it('should include saveExtra when calculating balance after new expense', () => {
@@ -33,7 +33,9 @@ describe('Modal Validation Bugs - Regression Tests', () => {
 
       const varExp: VarExp = {
         grocBudg: Array(3).fill(3000),
-        entBudg: Array(3).fill(2000)
+        grocSpent: Array(3).fill(0),
+        entBudg: Array(3).fill(2000),
+        entSpent: Array(3).fill(0)
       };
 
       const fixed: FixedExpense[] = [
@@ -120,7 +122,9 @@ describe('Modal Validation Bugs - Regression Tests', () => {
 
       const varExp: VarExp = {
         grocBudg: Array(3).fill(3000),
-        entBudg: Array(3).fill(2000)
+        grocSpent: Array(3).fill(0),
+        entBudg: Array(3).fill(2000),
+        entSpent: Array(3).fill(0)
       };
 
       const fixed: FixedExpense[] = [
@@ -200,7 +204,9 @@ describe('Modal Validation Bugs - Regression Tests', () => {
 
       const varExp: VarExp = {
         grocBudg: Array(3).fill(3500),
-        entBudg: Array(3).fill(2200)
+        grocSpent: Array(3).fill(0),
+        entBudg: Array(3).fill(2200),
+        entSpent: Array(3).fill(0)
       };
 
       const fixed: FixedExpense[] = [

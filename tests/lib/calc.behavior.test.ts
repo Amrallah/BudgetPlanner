@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { calculateMonthly } from '../../lib/calc';
+import type { FixedExpense } from '../../lib/types';
 
 function makeMonths(count = 3, start = new Date('2025-12-25')) {
   return Array(count).fill(0).map((_, i) => {
@@ -17,7 +18,7 @@ describe('calculateMonthly behavior', () => {
       { inc: 1000, prev: null, prevManual: false, save: 100, defSave: 100, extraInc: 0, grocBonus: 0, entBonus: 0, grocExtra: 0, entExtra: 0, saveExtra: 0, rolloverProcessed: false },
       { inc: 1000, prev: null, prevManual: false, save: 100, defSave: 100, extraInc: 0, grocBonus: 0, entBonus: 0, grocExtra: 0, entExtra: 0, saveExtra: 0, rolloverProcessed: false }
     ];
-    const fixed = [];
+    const fixed: FixedExpense[] = [];
     const varExp = { grocBudg: [100, 100, 100], grocSpent: [500, 0, 0], entBudg: [0, 0, 0], entSpent: [1200, 0, 0] };
 
     const now = new Date(months[0].date.getTime());
@@ -42,7 +43,7 @@ describe('calculateMonthly behavior', () => {
     const data = [
       { inc: 0, prev: 100, prevManual: true, save: 50, defSave: 50, extraInc: 0, grocBonus: 0, entBonus: 0, grocExtra: 0, entExtra: 0, saveExtra: 0, rolloverProcessed: false }
     ];
-    const fixed = [];
+    const fixed: FixedExpense[] = [];
     // Force large spending to create large overspend
     const varExp = { grocBudg: [0], grocSpent: [500], entBudg: [0], entSpent: [0] };
     const now = new Date(months[0].date.getTime());
@@ -62,7 +63,7 @@ describe('calculateMonthly behavior', () => {
       { inc: 1000, prev: 0, prevManual: false, save: 100, defSave: 100, extraInc: 0, grocBonus: 0, entBonus: 0, grocExtra: 0, entExtra: 0, saveExtra: 0, rolloverProcessed: false },
       { inc: 1000, prev: null, prevManual: false, save: 100, defSave: 100, extraInc: 0, grocBonus: 0, entBonus: 0, grocExtra: 0, entExtra: 0, saveExtra: 0, rolloverProcessed: false }
     ];
-    const fixed = [];
+    const fixed: FixedExpense[] = [];
     const varExp = { grocBudg: [100, 100], grocSpent: [0, 0], entBudg: [200, 200], entSpent: [0, 0] };
 
     // Choose now after month1 date so month1.passed is true
@@ -80,7 +81,7 @@ describe('calculateMonthly behavior', () => {
       { inc: 1000, prev: 0, prevManual: false, save: 100, defSave: 100, extraInc: 0, grocBonus: 0, entBonus: 0, grocExtra: 0, entExtra: 0, saveExtra: 0, rolloverProcessed: false },
       { inc: 1000, prev: null, prevManual: false, save: 100, defSave: 100, extraInc: 0, grocBonus: 0, entBonus: 0, grocExtra: 0, entExtra: 0, saveExtra: 0, rolloverProcessed: false }
     ];
-    const fixed = [];
+    const fixed: FixedExpense[] = [];
     const varExp = { grocBudg: [100, 100], grocSpent: [0, 0], entBudg: [250, 220], entSpent: [0, 0] };
 
     const now = new Date(months[0].date.getTime() + 1000 * 60 * 60 * 24 * 40);

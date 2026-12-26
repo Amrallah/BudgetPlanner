@@ -38,6 +38,36 @@ describe('useMonthSelection', () => {
     expect(result.current.sel).toBe(0);
   });
 
+  it('keeps the selected salary period when the rolling window trims older months', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 0, 31));
+    const startDate = new Date(2026, 0, 31);
+    const { result, rerender } = renderHook(
+      ({ offset, count }) => useMonthSelection({ startDate, offset, count }),
+      { initialProps: { offset: 0, count: 66 } },
+    );
+    act(() => result.current.goToMonth(10));
+    const selectedDate = result.current.months[result.current.sel].date;
+    rerender({ offset: 3, count: 63 });
+    expect(result.current.sel).toBe(7);
+    expect(result.current.months[result.current.sel].date).toEqual(selectedDate);
+    expect(result.current.months[0].date).toEqual(new Date(2026, 3, 30));
+  });
+
+  it('clamps a removed selected period and a shortened window immediately', () => {
+    const startDate = new Date(2026, 0, 25);
+    const { result, rerender } = renderHook(
+      ({ offset, count }) => useMonthSelection({ startDate, offset, count }),
+      { initialProps: { offset: 0, count: 66 } },
+    );
+    act(() => result.current.goToMonth(2));
+    rerender({ offset: 5, count: 61 });
+    expect(result.current.sel).toBe(0);
+    act(() => result.current.goToMonth(60));
+    rerender({ offset: 5, count: 10 });
+    expect(result.current.sel).toBe(9);
+  });
+
   it('computes passed status and rollover days', () => {
     const start = new Date();
     start.setDate(start.getDate() - 30); // ensure first month is in the past
@@ -187,6 +217,20 @@ describe('useMonthSelection', () => {
   describe('FEATURE: currentIndex exposes the active salary month independent of user navigation', () => {
     afterEach(() => {
       vi.useRealTimers();
+    });
+
+    it('updates the active salary month when payday arrives while the page is open', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(2026, 0, 24, 23, 59, 59));
+      const { result } = renderHook(() => useMonthSelection({
+        count: 3,
+        startDate: new Date(2025, 11, 25)
+      }));
+
+      expect(result.current.currentIndex).toBe(0);
+      act(() => vi.advanceTimersByTime(2000));
+      expect(result.current.currentIndex).toBe(1);
+      expect(result.current.sel).toBe(0);
     });
 
     it('marks earlier months as past, the active month as current, and later months as future', () => {

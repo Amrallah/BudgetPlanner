@@ -1,0 +1,33 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+
+      function legacyWritesAllowed() {
+        let rolling = /databases/$(database)/documents/users/$(userId)/financial/rolling;
+        return !exists(rolling) && !existsAfter(rolling);
+      }
+
+      allow read, write: if isOwner();
+
+      match /{collection}/{document=**} {
+        allow read, write: if isOwner() && collection != 'financial';
+      }
+
+      match /financial/{financialDoc} {
+        allow read: if isOwner();
+        allow create, update: if isOwner()
+          && (financialDoc != 'data' || legacyWritesAllowed());
+        allow delete: if isOwner() && financialDoc != 'rolling';
+      }
+
+      match /financial/{financialDoc}/{collection}/{document}/{nested=**} {
+        allow read, write: if isOwner();
+      }
+    }
+  }
+}

@@ -135,7 +135,7 @@ export function computeBudgetIssues(params: {
   const issues: string[] = [];
   let firstIssue: BudgetIssueSummary | undefined;
 
-  for (let i = 0; i < Math.min(60, months.length); i++) {
+  for (let i = 0; i < months.length; i++) {
 
     const grocExtras = (data[i]?.grocBonus || 0) + (data[i]?.grocExtra || 0);
     const entExtras = (data[i]?.entBonus || 0) + (data[i]?.entExtra || 0);

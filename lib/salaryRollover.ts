@@ -24,7 +24,7 @@ export function hasPendingBudgetRollover(data: DataItem[], destinationIdx: numbe
 
 export function advanceSalaryMonth({ data, varExp, currentIdx, choice }: Params): SalaryRolloverResult {
   // Clamp bounds first
-  if (currentIdx >= 59) {
+  if (currentIdx >= data.length - 1) {
     return { status: 'blocked', reason: 'end-of-range', data, varExp };
   }
 
@@ -56,11 +56,13 @@ export function advanceSalaryMonth({ data, varExp, currentIdx, choice }: Params)
   // category is first offset against underspend in the other; any remaining net overspend is
   // compensated automatically from NEXT month's budget (deducted from savings/extras), rather
   // than blocking rollover - keeps the same "distribute the delta" logic symmetric for both signs.
-  const grocBudg = nextVar.grocBudg[currentIdx] ?? 0;
+  const grocBudg = (nextVar.grocBudg[currentIdx] ?? 0) +
+    (cur.grocBonus ?? 0) + (cur.grocExtra ?? 0);
   const grocSpent = nextVar.grocSpent[currentIdx] ?? 0;
   const grocLeftover = grocBudg - grocSpent;
 
-  const entBudg = nextVar.entBudg[currentIdx] ?? 0;
+  const entBudg = (nextVar.entBudg[currentIdx] ?? 0) +
+    (cur.entBonus ?? 0) + (cur.entExtra ?? 0);
   const entSpent = nextVar.entSpent[currentIdx] ?? 0;
   const entLeftover = entBudg - entSpent;
 

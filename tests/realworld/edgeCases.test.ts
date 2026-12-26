@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateBudgetBalance } from '@/lib/budgetBalance';
+import { computePlannedSavings, validateBudgetBalance } from '@/lib/budgetBalance';
 import { advanceSalaryMonth } from '@/lib/salaryRollover';
 import { applySaveChanges } from '@/lib/saveChanges';
 import type { DataItem, FixedExpense, VarExp, MonthItem } from '@/lib/calc';
@@ -338,7 +338,9 @@ describe('Edge Cases - Manual Rollover', () => {
       // Should carry 0.03 (0.01 + 0.02)
       const leftover = (3000 - 2999.99) + (2000 - 1999.98);
       expect(rolloverResult.data[1].rolloverIncome).toBeCloseTo(leftover, 2);
-      expect(rolloverResult.data[1].save).toBeCloseTo(2000 + leftover, 2);
+      expect(rolloverResult.data[1].save).toBe(2000);
+      expect(computePlannedSavings(1, rolloverResult.data, rolloverResult.varExp, fixed, 1))
+        .toBeCloseTo(4000 + leftover, 2);
     });
 
     it('should handle rollover when groceries overspent but entertainment underspent', () => {
@@ -383,10 +385,12 @@ describe('Edge Cases - Manual Rollover', () => {
       // Net leftover: -200 + 500 = 300
       const netLeftover = (3000 - 3200) + (2000 - 1500);
       expect(rolloverResult.data[1].rolloverIncome).toBe(netLeftover);
-      expect(rolloverResult.data[1].save).toBe(2000 + netLeftover);
+      expect(rolloverResult.data[1].save).toBe(2000);
+      expect(computePlannedSavings(1, rolloverResult.data, rolloverResult.varExp, fixed, 1))
+        .toBe(4000 + netLeftover);
     });
 
-    it('should block rollover when total overspend exceeds previous carryover', () => {
+    it('should carry net overspend into the next month when it exceeds previous carryover', () => {
       const months = genMonths(3);
       
       let data: DataItem[] = Array(3).fill(0).map(() => ({
@@ -427,7 +431,9 @@ describe('Edge Cases - Manual Rollover', () => {
       // rather than blocking rollover (net leftover = -800, entertainment breaks even)
       expect(rolloverResult.status).toBe('ok');
       expect(rolloverResult.data[1].rolloverIncome).toBe(-800);
-      expect(rolloverResult.data[1].save).toBe(2000 - 800);
+      expect(rolloverResult.data[1].save).toBe(2000);
+      expect(computePlannedSavings(1, rolloverResult.data, rolloverResult.varExp, fixed, 1))
+        .toBe(3700);
     });
   });
 
@@ -510,7 +516,7 @@ describe('Edge Cases - Manual Rollover', () => {
       });
 
       expect(rolloverResult.status).toBe('blocked');
-      expect(rolloverResult.reason).toBe('missing-next-month');
+      expect(rolloverResult.reason).toBe('end-of-range');
     });
   });
 });

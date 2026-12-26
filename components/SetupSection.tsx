@@ -9,6 +9,7 @@ export interface SetupSectionProps {
   setupSalary: string;
   setupSalaryApplyAll: boolean;
   setupSalaryDay: string;
+  salaryDayLocked?: boolean;
   setupExtraInc: string;
   setupSave: string;
   setupGroc: string;
@@ -42,6 +43,7 @@ export default memo(function SetupSection({
   setupSalary,
   setupSalaryApplyAll,
   setupSalaryDay,
+  salaryDayLocked = false,
   setupExtraInc,
   setupSave,
   setupGroc,
@@ -125,9 +127,11 @@ export default memo(function SetupSection({
               placeholder="25"
               value={setupSalaryDay}
               onChange={(e) => onSetupSalaryDayChange(e.target.value)}
+              disabled={salaryDayLocked}
               className="w-full p-3 border-2 border-border rounded-lg focus:border-primary focus:ring-2 focus:ring-primary/30 transition-all mb-4"
             />
-            <p className="text-sm text-muted-foreground mb-4">Used to determine which month's budget is currently active (e.g. if paid on the 25th, spending between the 1st-24th still counts toward the previous month).</p>
+            {salaryDayLocked && <p className="text-sm text-muted-foreground mb-4">To change the salary day, reset your rolling plan.</p>}
+            <p className="text-sm text-muted-foreground mb-4">Used to determine which month&apos;s budget is currently active (e.g. if paid on the 25th, spending between the 1st-24th still counts toward the previous month).</p>
             <label className="flex items-center gap-2 mb-6 cursor-pointer">
               <input 
                 type="checkbox"

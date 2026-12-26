@@ -288,14 +288,16 @@ describe('Validators & Utility Helpers - Edge Cases', () => {
 
   describe('Equality & Comparison', () => {
     it('compares numbers with loose equality', () => {
-      expect(10 == '10').toBe(true);
-      expect(0 == false).toBe(true);
-      expect('' == false).toBe(true);
+      const looselyEqual = (left: number | string | boolean, right: number | string | boolean) => left == right;
+      expect(looselyEqual(10, '10')).toBe(true);
+      expect(looselyEqual(0, false)).toBe(true);
+      expect(looselyEqual('', false)).toBe(true);
     });
 
     it('compares numbers with strict equality', () => {
-      expect(10 === '10').toBe(false);
-      expect(0 === false).toBe(false);
+      const strictlyEqual = (left: number | string | boolean, right: number | string | boolean) => left === right;
+      expect(strictlyEqual(10, '10')).toBe(false);
+      expect(strictlyEqual(0, false)).toBe(false);
       expect(0 === 0).toBe(true);
     });
 
@@ -357,7 +359,7 @@ describe('Validators & Utility Helpers - Edge Cases', () => {
     });
 
     it('safely accesses nested properties', () => {
-      const obj = { a: { b: { c: 100 } } };
+      const obj: { a: { b: { c: number } }; x?: { y?: { z?: number } } } = { a: { b: { c: 100 } } };
       const value = obj?.a?.b?.c ?? 0;
 
       expect(value).toBe(100);

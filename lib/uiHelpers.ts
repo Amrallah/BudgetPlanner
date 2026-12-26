@@ -11,6 +11,14 @@ export function validateSplit(split: { save: number; groc: number; ent: number }
   return Math.abs(sum - total) < 0.01;
 }
 
+export function applyFixedAmountChange(amts: number[], change: Change) {
+  const start = change.monthIdx ?? 0;
+  const end = change.scope === 'month' ? start + 1 : amts.length;
+  for (let i = start; i < end; i++) {
+    if (i === start || amts[i] > 0) amts[i] = change.newAmt ?? 0;
+  }
+}
+
 export function applyPendingToFixed(fixed: FixedExpense[], pendingChanges: Change[]) {
   const result = fixed.map(f => ({ ...f, amts: [...f.amts] }));
   pendingChanges.forEach(c => {
@@ -24,8 +32,7 @@ export function applyPendingToFixed(fixed: FixedExpense[], pendingChanges: Chang
       }
     }
     if (c.type === 'amount') {
-      if (c.scope === 'month') result[c.idx].amts[c.monthIdx ?? 0] = c.newAmt ?? 0;
-      else for (let i = c.monthIdx ?? 0; i < result[0].amts.length; i++) result[c.idx].amts[i] = c.newAmt ?? 0;
+      applyFixedAmountChange(result[c.idx].amts, c);
     }
   });
   return result;

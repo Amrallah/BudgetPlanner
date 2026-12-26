@@ -44,6 +44,22 @@ describe('extractIssueMonthIndices', () => {
 });
 
 describe('applyForceRebalanceAcrossMonths', () => {
+  it('does not write budget values into untracked months', () => {
+    const data = [
+      buildDataItem({ inc: 1000, save: 800, defSave: 800 }),
+      buildDataItem({ untracked: true, monthLocked: true, entBudgLocked: true, rolloverProcessed: true }),
+    ];
+    const varExp: VarExp = { grocBudg: [100, 0], grocSpent: [0, 0], entBudg: [100, 0], entSpent: [0, 0] };
+    const result = applyForceRebalanceAcrossMonths({
+      monthIndices: [0, 1], selectedOption: 'manual', forceRebalanceValues: { save: 500, groc: 200, ent: 300 },
+      data, varExp, fixed: baseFixed,
+    });
+    expect(result.data[0].save).toBe(500);
+    expect(result.data[1]).toEqual(data[1]);
+    expect(result.varExp.grocBudg[1]).toBe(0);
+    expect(result.varExp.entBudg[1]).toBe(0);
+  });
+
   it('balances all issue months in a single pass when using equal split', () => {
     const data: DataItem[] = [
       buildDataItem({ inc: 1000, save: 800, defSave: 800, saveBonus: 0 }),

@@ -544,7 +544,7 @@ describe('Modal & UI Workflows - Edge Cases & Complex Scenarios', () => {
         blurExecuted = true;
       };
 
-      const form = {
+      const form: { focusedField: string | null } = {
         focusedField: 'income'
       };
 

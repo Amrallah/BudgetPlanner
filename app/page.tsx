@@ -30,6 +30,9 @@ import SetupSection from "@/components/SetupSection";
 import AnalyticsSection from "@/components/AnalyticsSection";
 import AdditionalFeaturesSection from "@/components/AdditionalFeaturesSection";
 import UtilityCardsRow from "@/components/UtilityCardsRow";
+import ExportFinancialDataButton from "@/components/ExportFinancialDataButton";
+import RollingMigrationFlow from "@/components/RollingMigrationFlow";
+import RollingPlanLifecycle from "@/components/RollingPlanLifecycle";
 import { useBudgetsViewMode } from "@/lib/hooks/useBudgetsViewMode";
 import { applyForceRebalanceAcrossMonths, extractIssueMonthIndices } from '@/lib/forceRebalance';
 import { applySaveChanges } from '@/lib/saveChanges';
@@ -39,7 +42,7 @@ import { computeAvailableBudget, computePlannedSavings } from "@/lib/budgetBalan
 import { applySalarySavingsReduction } from "@/lib/salarySavings";
 import { advanceSalaryMonth, hasPendingBudgetRollover, type RolloverChoice } from "@/lib/salaryRollover";
 import { sanitizeNumberInput, validateSplit, applyPendingToFixed } from '@/lib/uiHelpers';
-import { computeFixedExpenseAmts } from '@/lib/newExpenseAmts';
+import { computeFixedExpenseAmts, createExpenseRecurrence } from '@/lib/newExpenseAmts';
 import { signOut } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
 import type {
@@ -62,6 +65,21 @@ import type {
 } from '@/lib/hooks/types';
 
 export default function FinancialPlanner() {
+  const { user } = useAuth();
+  const [resetGeneration, setResetGeneration] = useState(0);
+  return <FinancialPlannerSession key={`${user?.uid ?? 'signed-out'}:${resetGeneration}`} onResetComplete={() => setResetGeneration(value => value + 1)} />;
+}
+
+function FinancialPlannerSession({ onResetComplete }: { onResetComplete: () => void }) {
+  const sessionActive = useRef(false);
+  useEffect(() => {
+    sessionActive.current = true;
+    return () => { sessionActive.current = false; };
+  }, []);
+  const completeActiveSession = () => {
+    if (sessionActive.current) onResetComplete();
+  };
+  const rollingEnabled = process.env.NEXT_PUBLIC_ROLLING_PLANS === 'true';
   // Financial state hook (manages data, fixed, varExp, transactions, autoRollover, loading, saving).
   // Called before useMonthSelection so the user's actual plan start date (resolved
   // from Firestore, or "today" for brand-new registrations) can anchor the month range.
@@ -79,16 +97,22 @@ export default function FinancialPlanner() {
     planStartDate,
     salaryDay,
     savingsStartIndex,
+    windowStartOffset,
     setSalaryDay,
     resetPlanAnchor,
+    resetRollingData,
     hydrated: financialHydrated,
+    loadError,
+    planKind,
+    loadedPlanKind,
+    rollingSnapshot,
     lastSaved,
     saveConflict,
     setSaveConflict,
     saveData
-  } = useFinancialState();
+  } = useFinancialState({ rollingEnabled });
   const { months, sel, setSel, currentIndex } = useMonthSelection(
-    planStartDate ? { startDate: planStartDate } : undefined
+    { count: data.length, startDate: planStartDate, offset: windowStartOffset, salaryDay }
   );
   // Budgets card layout preference (all 3 budgets side-by-side vs one at a time via tabs).
   const { viewMode: budgetsViewMode, setViewMode: setBudgetsViewMode } = useBudgetsViewMode();
@@ -96,7 +120,15 @@ export default function FinancialPlanner() {
   const [newExp, setNewExp] = useState({ name: '', amt: 0, type: 'monthly', start: currentIndex, duration: '' });
   const [adj, setAdj] = useState({ groc: 0, ent: 0, save: 0 });
   const [editPrev, setEditPrev] = useState(false);
-  const [hasChanges, setHasChanges] = useState(false);
+  const [hasChanges, setHasChangesState] = useState(false);
+  const changeVersion = useRef(0);
+  const setHasChanges = useCallback((changed: boolean) => {
+    if (changed) changeVersion.current++;
+    setHasChangesState(changed);
+  }, []);
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [pendingChanges, setPendingChanges] = useState<Change[]>([]);
   const [newTrans, setNewTrans] = useState<Record<'groc'|'ent', string>>({ groc: '', ent: '' });
   const [showRollover, setShowRollover] = useState(false);
@@ -239,6 +271,11 @@ export default function FinancialPlanner() {
 
   // Setup wizard state
   const [showSetup, setShowSetup] = useState<boolean | undefined>(undefined);
+  const [rollingResetOpen, setRollingResetOpen] = useState(false);
+  const [rollingResetDay, setRollingResetDay] = useState('');
+  const [rollingResetError, setRollingResetError] = useState('');
+  const [rollingResetting, setRollingResetting] = useState(false);
+  const rollingResetInProgress = useRef(false);
   const [setupStep, setSetupStep] = useState<SetupStep>('prev');
   const [setupPrev, setSetupPrev] = useState('');
   const [setupSalary, setSetupSalary] = useState('');
@@ -265,6 +302,19 @@ export default function FinancialPlanner() {
   } = useFixedExpenses();
 
   const { user, loading: authLoading } = useAuth();
+  const [rollingCheckedUid, setRollingCheckedUid] = useState<string | null>(null);
+  const [migrationDeferredUid, setMigrationDeferredUid] = useState<string | null>(null);
+  const [rollingReviewDeferred, setRollingReviewDeferred] = useState(false);
+  const [rollingGateError, setRollingGateError] = useState('');
+  const [manualAdvanceNeedsSave, setManualAdvanceNeedsSave] = useState(false);
+  const [manualAdvanceSaving, setManualAdvanceSaving] = useState(false);
+  const migrationRequired = Boolean(rollingEnabled && user && loadedPlanKind === 'legacy' && migrationDeferredUid !== user.uid);
+  const rollingCheckRequired = Boolean(rollingEnabled && user && loadedPlanKind === 'rolling' && rollingCheckedUid !== user.uid);
+  const plannerReady = !rollingEnabled || Boolean(loadedPlanKind && !migrationRequired && !rollingCheckRequired);
+
+  useEffect(() => {
+    if (rollingEnabled && user && loadedPlanKind === 'new') setRollingCheckedUid(user.uid);
+  }, [rollingEnabled, user, loadedPlanKind]);
 
   // Tracks the most recent fully-valid (no budget balance issues) snapshot of the core
   // budget arrays, so the Force Rebalance popup's Cancel button can revert to "the state
@@ -493,7 +543,7 @@ export default function FinancialPlanner() {
       n[0].inc = salVal;
       n[0].baseSalary = salVal;
       if (setupSalaryApplyAll) {
-        for (let i = 1; i < 60; i++) {
+        for (let i = 1; i < n.length; i++) {
           n[i].inc = salVal;
           n[i].baseSalary = salVal;
         }
@@ -548,10 +598,17 @@ export default function FinancialPlanner() {
       nv.entBudg[0] = entVal;
       
       // Create fixed expenses from user input using hook function
-      const createdFixed = createFromSetup();
+      const createdFixed: FixedExpense[] = createFromSetup(data.length);
+      createdFixed.forEach(expense => {
+        expense.recurrence = createExpenseRecurrence({
+          startDate: months[0].date,
+          type: setupBudgetsApplyAll ? 'monthly' : 'once',
+          amt: expense.amts[0],
+        });
+      });
       
       if (setupBudgetsApplyAll) {
-        for (let i = 1; i < 60; i++) {
+        for (let i = 1; i < n.length; i++) {
           n[i].save = saveVal;
           n[i].defSave = saveVal;
           nv.grocBudg[i] = grocVal;
@@ -621,7 +678,7 @@ export default function FinancialPlanner() {
 
   // Auto-rollover logic (must be after calc is defined)
   useEffect(() => {
-    if (!autoRollover || !calc || calc.length === 0) return;
+    if (!financialHydrated || !plannerReady || !autoRollover || !calc || calc.length === 0) return;
     
     const now = new Date();
     const nextData = data.map(d => ({ ...d }));
@@ -646,14 +703,20 @@ export default function FinancialPlanner() {
       setData(nextData);
       setHasChanges(true);
     }
-  }, [autoRollover, calc, data, setData, setHasChanges]);
+  }, [financialHydrated, plannerReady, autoRollover, calc, data, setData, setHasChanges]);
 
   const cur = calc[sel];
 
   const isMonthLocked = Boolean(data[sel]?.monthLocked);
   const isEntertainmentLocked = Boolean(data[sel]?.entBudgLocked || isMonthLocked);
-  const isEndOfRange = sel >= 59;
+  const isEndOfRange = sel >= data.length - 1;
   const isProcessedMonth = Boolean(data[sel]?.rolloverProcessed);
+  let activeManualIndex = currentIndex;
+  while (activeManualIndex < data.length - 1 && data[activeManualIndex]?.monthLocked) {
+    activeManualIndex++;
+  }
+  const isActiveManualMonth = sel === activeManualIndex && !isMonthLocked;
+  const noRolloverLeftovers = cur.grocRem === 0 && cur.entRem === 0;
   const manualAdvanceDisabled = isEndOfRange || isProcessedMonth;
   const manualAdvanceReason = isEndOfRange
     ? 'You are at the final planned month.'
@@ -1288,6 +1351,21 @@ export default function FinancialPlanner() {
 
   const previewFixed = useMemo(() => applyPendingToFixed(fixed, pendingChanges), [fixed, pendingChanges]);
 
+  const persistRebalance = useCallback(async (nextData: DataItem[], nextVarExp: VarExp) => {
+    setSaveError('');
+    try {
+      const result = await saveData({ data: nextData, varExp: nextVarExp });
+      if (!result?.success) {
+        const message = result?.error ?? 'Please try again.';
+        console.error('Failed to save rebalance:', message);
+        setSaveError(`Could not save changes: ${message}`);
+      }
+    } catch (err) {
+      console.error('Failed to save rebalance:', err);
+      setSaveError('Could not save changes. Please try again.');
+    }
+  }, [saveData]);
+
   const applyForceRebalance = useCallback(() => {
     if (forceRebalanceTarget === null) {
       setForceRebalanceError('Select a month to rebalance.');
@@ -1344,17 +1422,7 @@ export default function FinancialPlanner() {
     forceRebalanceInitialized.current = false;
     recomputeBudgetIssues({ dataOverride: tempData, varOverride: tempVar, fixedOverride: fixed });
 
-    // Persist immediately per requirements
-    if (user) {
-      (async () => {
-        try {
-          await saveData();
-        } catch (err) {
-          console.error('Failed to save forced rebalance:', err);
-          setForceRebalanceError('Failed to save changes. Please try again.');
-        }
-      })();
-    }
+    if (user) void persistRebalance(tempData, tempVar);
 
   }, [
     data,
@@ -1367,7 +1435,7 @@ export default function FinancialPlanner() {
     forceRebalanceValues.save,
     forceRebalanceInitialized,
     recomputeBudgetIssues,
-    saveData,
+    persistRebalance,
     setBudgetBalanceIssues,
     setData,
     setForceRebalanceError,
@@ -1426,16 +1494,7 @@ export default function FinancialPlanner() {
     setForceRebalanceTarget(null);
     recomputeBudgetIssues({ dataOverride: tempData, varOverride: tempVar, fixedOverride: fixed });
 
-    // Persist immediately per requirements
-    if (user) {
-      (async () => {
-        try {
-          await saveData();
-        } catch (err) {
-          console.error('Failed to save forced rebalance to all months:', err);
-        }
-      })();
-    }
+    if (user) void persistRebalance(tempData, tempVar);
 
   }, [
     checkForIssues,
@@ -1445,7 +1504,7 @@ export default function FinancialPlanner() {
     forceRebalanceValues,
     months,
     recomputeBudgetIssues,
-    saveData,
+    persistRebalance,
     selectedOption,
     setBudgetBalanceIssues,
     setData,
@@ -1492,30 +1551,53 @@ export default function FinancialPlanner() {
     setVarExp
   ]);
 
-  const saveChanges = () => {
-    const { fixed: nf, data: nd } = applySaveChanges({ fixed, data, pendingChanges, applySavingsForward });
-    setFixed(nf);
-    setData(nd);
-    setPendingChanges([]);
-    setHasChanges(false);
-    setApplyFuture(false);
-    setApplySavingsForward(null);
-    setSavingEdited(false);
-    recomputeBudgetIssues({ dataOverride: nd, fixedOverride: nf, varOverride: varExp });
-    (async () => {
-      try {
-        if (user) {
-          const result = await saveData({ data: nd, fixed: nf });
-          if (result?.success) {
-            alert('All changes saved successfully!');
+  const hasUnfinishedDraft = Boolean(showAdd || newExp.name.trim() || newExp.amt || newExp.duration ||
+    Object.keys(editingExpenseDraft).length > 0 || newTrans.groc || newTrans.ent);
+
+  const saveChanges = async () => {
+    if (savingRef.current) return;
+    if (manualAdvanceNeedsSave && hasUnfinishedDraft) {
+      setSaveError('Finish or clear your expense draft or transaction draft before updating the rolling window.');
+      return;
+    }
+    savingRef.current = true;
+    setSaving(true);
+    if (manualAdvanceNeedsSave) setManualAdvanceSaving(true);
+    setSaveError('');
+    try {
+      const { fixed: nf, data: nd } = applySaveChanges({ fixed, data, pendingChanges, applySavingsForward, planStartDate, windowStartOffset });
+      setFixed(nf);
+      setData(nd);
+      setPendingChanges([]);
+      setApplyFuture(false);
+      setApplySavingsForward(null);
+      setSavingEdited(false);
+      recomputeBudgetIssues({ dataOverride: nd, fixedOverride: nf, varOverride: varExp });
+      const savedVersion = changeVersion.current;
+      const result = await saveData({ data: nd, fixed: nf });
+      if (result?.success) {
+        if (changeVersion.current === savedVersion) {
+          setHasChanges(false);
+          if (manualAdvanceNeedsSave && rollingEnabled && loadedPlanKind === 'rolling') {
+            setManualAdvanceNeedsSave(false);
+            setRollingCheckedUid(null);
           } else {
-            console.error('Failed to save changes', result?.error);
+            alert('All changes saved successfully!');
           }
         }
-      } catch (err: unknown) {
-        console.error('Failed to save changes', err);
+      } else {
+        const message = result?.error ?? 'Please try again.';
+        console.error('Failed to save changes', message);
+        setSaveError(`Could not save changes: ${message}`);
       }
-    })();
+    } catch (err: unknown) {
+      console.error('Failed to save changes', err);
+      setSaveError('Could not save changes. Please try again.');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+      setManualAdvanceSaving(false);
+    }
   };
 
   const deleteCurrentMonth = () => {
@@ -1556,6 +1638,18 @@ export default function FinancialPlanner() {
   };
 
   const deleteAllMonths = () => {
+    if (planKind === 'rolling') {
+      askConfirm(
+        'This will permanently erase all financial data and start a fresh rolling plan.',
+        () => {
+          setRollingResetDay(String(salaryDay));
+          setRollingResetError('');
+          setRollingResetOpen(true);
+        },
+        { title: 'Delete all data?', danger: true }
+      );
+      return;
+    }
     const eraseEverything = () => {
       const n = Array(60).fill(0).map(() => ({
         inc: 0,
@@ -1580,6 +1674,7 @@ export default function FinancialPlanner() {
         grocSpent: Array(60).fill(0),
         entSpent: Array(60).fill(0)
       };
+
       setData(n);
       setFixed(nf);
       setVarExp(nv);
@@ -1607,17 +1702,51 @@ export default function FinancialPlanner() {
     );
   };
 
+  const confirmRollingReset = async () => {
+    const newDay = Number(rollingResetDay);
+    if (!rollingResetDay.trim() || !Number.isInteger(newDay) || newDay < 1 || newDay > 31) {
+      setRollingResetError('Enter a salary day between 1 and 31.');
+      return;
+    }
+    if (rollingResetInProgress.current) return;
+    rollingResetInProgress.current = true;
+    setRollingResetting(true);
+    setRollingResetError('');
+    try {
+      const result = await resetRollingData(newDay, true);
+      if (!result.success) {
+        setRollingResetError(result.error ?? 'Could not reset the rolling plan.');
+        return;
+      }
+      completeActiveSession();
+    } catch (error) {
+      console.error('Failed to reset rolling plan', error);
+      setRollingResetError(error instanceof Error ? error.message : 'Could not reset the rolling plan.');
+    } finally {
+      setRollingResetting(false);
+      rollingResetInProgress.current = false;
+    }
+  };
+
   const openManualRollover = () => {
-    if (isEndOfRange) return;
+    if (!isActiveManualMonth || manualAdvanceDisabled) return;
     setRolloverError(null);
     setRolloverChoice('carryToSavings');
     setRolloverConfirmOpen(true);
   };
 
   const handleConfirmManualRollover = async () => {
+    if (!isActiveManualMonth) {
+      setRolloverError('Only the active salary month can be advanced.');
+      return;
+    }
+    if (rollingEnabled && loadedPlanKind === 'rolling' && hasUnfinishedDraft) {
+      setRolloverError('Finish or clear your expense draft or transaction draft before starting a new salary month.');
+      return;
+    }
     const result = advanceSalaryMonth({ data, varExp, currentIdx: sel, choice: rolloverChoice });
     if (result.status === 'blocked') {
-      const reason = result.reason === 'end-of-range' ? 'You are already at month 60. Extend the plan to continue.' : 'Next month data is missing.';
+      const reason = result.reason === 'end-of-range' ? 'You are already at the final planned month. Extend the plan to continue.' : 'Next month data is missing.';
       setRolloverError(reason);
       return;
     }
@@ -1626,26 +1755,40 @@ export default function FinancialPlanner() {
       return;
     }
 
+    const hadUnsavedChanges = hasChanges || pendingChanges.length > 0 || applySavingsForward !== null;
     setData(result.data);
     setVarExp(result.varExp);
     if (typeof result.nextIdx === 'number') {
       setSel(result.nextIdx);
     }
     setHasChanges(true);
+    const rolloverVersion = changeVersion.current;
     setRolloverConfirmOpen(false);
 
     try {
       if (user) {
+        if (rollingEnabled && loadedPlanKind === 'rolling') setManualAdvanceSaving(true);
         const saved = await saveData({ data: result.data, varExp: result.varExp });
         if (!saved?.success) {
           setRolloverError(saved?.error ?? 'Failed to save the new salary month.');
           setRolloverConfirmOpen(true);
+          if (rollingEnabled && loadedPlanKind === 'rolling') setManualAdvanceNeedsSave(true);
+        } else if (rollingEnabled && loadedPlanKind === 'rolling') {
+          if (hadUnsavedChanges || changeVersion.current !== rolloverVersion) {
+            setManualAdvanceNeedsSave(true);
+          } else {
+            setHasChanges(false);
+            setRollingCheckedUid(null);
+          }
         }
       }
     } catch (err) {
       console.error('Failed to save manual rollover', err);
       setRolloverError(err instanceof Error ? err.message : 'Failed to save the new salary month.');
       setRolloverConfirmOpen(true);
+      if (rollingEnabled && loadedPlanKind === 'rolling') setManualAdvanceNeedsSave(true);
+    } finally {
+      setManualAdvanceSaving(false);
     }
   };
 
@@ -1658,15 +1801,21 @@ export default function FinancialPlanner() {
 
   const handleForceSave = async () => {
     if (!user) return;
+    const savedVersion = changeVersion.current;
+    setSaveError('');
     try {
-      // Force save with null baseUpdatedAt to override conflict detection
       const result = await saveData();
       if (result?.success) {
         setSaveConflict(false);
-        setHasChanges(false);
+        if (changeVersion.current === savedVersion) setHasChanges(false);
+      } else {
+        const message = result?.error ?? 'Please try again.';
+        console.error('Failed to save after conflict', message);
+        setSaveError(`Could not save changes: ${message}`);
       }
     } catch (err: unknown) {
       console.error('Failed to force save', err);
+      setSaveError('Could not save changes. Please try again.');
     }
   };
 
@@ -1787,9 +1936,97 @@ if (!user) {
   return <Auth />;
 }
 
+if (loadError) {
+  return (
+    <main className="min-h-screen bg-background flex items-center justify-center p-4">
+      <div role="alert" className="w-full max-w-lg rounded-xl border border-border bg-card p-6 shadow-xl">
+        <h1 className="text-xl font-semibold">Could not load your financial data</h1>
+        <p className="mt-2 text-sm text-muted-foreground">Your plan could not be opened safely. Check your connection and try again.</p>
+        <button type="button" onClick={() => window.location.reload()} className="mt-4 rounded-lg bg-primary px-4 py-2 font-semibold text-white">
+          Retry
+        </button>
+      </div>
+    </main>
+  );
+}
+
+if (rollingEnabled && !loadedPlanKind) {
+  return <div role="status" className="p-6">Loading your financial plan...</div>;
+}
+
+if (migrationRequired) {
+  return <RollingMigrationFlow uid={user.uid} onComplete={completeActiveSession} onCancel={() => setMigrationDeferredUid(user.uid)} />;
+}
+
+if (rollingCheckRequired) {
+  if (!rollingSnapshot) {
+    return <div role="alert" className="p-6">The rolling plan could not be opened safely. Reload before editing.</div>;
+  }
+  if (rollingReviewDeferred) {
+    return <main className="min-h-screen bg-background p-6">
+      <h1 className="text-xl font-semibold">Rolling plan review paused</h1>
+      <p className="mt-2 text-sm">Resume the review before editing. No pending review changes have been saved.</p>
+      {rollingGateError && <p role="alert" className="mt-2 text-sm text-red-600">{rollingGateError}</p>}
+      <div className="mt-4 flex gap-2">
+        <button type="button" onClick={() => setRollingReviewDeferred(false)} className="rounded-lg bg-primary px-4 py-2 text-white">Resume review</button>
+        <button type="button" onClick={() => {
+          void signOut(auth).catch(error => {
+            console.error('Failed to log out', error);
+            setRollingGateError('Could not log out. Please try again.');
+          });
+        }} className="rounded-lg border border-border px-4 py-2">Log out</button>
+      </div>
+    </main>;
+  }
+  return <RollingPlanLifecycle
+    uid={user.uid}
+    snapshot={rollingSnapshot}
+    onComplete={snapshot => {
+      if (snapshot === rollingSnapshot) setRollingCheckedUid(user.uid);
+      else completeActiveSession();
+    }}
+    onCancel={() => setRollingReviewDeferred(true)}
+  />;
+}
+
+if (manualAdvanceSaving) {
+  return <div role="status" className="p-6">{manualAdvanceNeedsSave ? 'Saving changes before updating the rolling window...' : 'Saving the new salary month...'}</div>;
+}
+
+if (data[sel]?.untracked) {
+  return (
+    <main className="min-h-screen bg-background p-4">
+      <div className="mx-auto max-w-2xl rounded-xl border border-border bg-card p-6 shadow-xl">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-xl font-semibold">Untracked month</h1>
+          <button type="button" onClick={() => signOut(auth)} className="rounded-md bg-primary px-3 py-1 text-sm font-semibold text-white">
+            Log out
+          </button>
+        </div>
+        <label htmlFor="untracked-month-select" className="mt-4 block text-sm font-semibold">Month</label>
+        <select
+          id="untracked-month-select"
+          aria-label="Quick month select"
+          value={sel}
+          onChange={event => setSel(parseInt(event.target.value, 10))}
+          className="mt-2 w-full rounded-md border border-border bg-background p-2"
+        >
+          {months.map((month, index) => (
+            <option key={index} value={index}>{month.name}{data[index]?.untracked ? ' (untracked)' : ''}</option>
+          ))}
+        </select>
+        <p className="mt-4 text-sm text-muted-foreground">
+          No financial data was saved for this month. It is read-only and its amounts are unknown.
+        </p>
+      </div>
+    </main>
+  );
+}
+
 return (
   <div className="min-h-screen bg-background p-2 sm:p-4">
     <div className="max-w-7xl mx-auto">
+        {manualAdvanceNeedsSave && <p role="status" className="mb-4 rounded-lg border border-border bg-card p-3 text-sm">Save your remaining changes to finish updating the rolling window.</p>}
         {undoPrompt && (
           <div className="bg-primary/10 border-2 border-primary/40 rounded-xl p-4 mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="text-primary text-sm font-medium">
@@ -1845,7 +2082,7 @@ return (
                         // containing the true majority of days in the pay period leading up
                         // to this payday (not simply "payday's month minus one" - see
                         // getPayPeriodLabelDate for why that flat rule is wrong).
-                        const workMonthDate = getPayPeriodLabelDate(m.date);
+                        const workMonthDate = getPayPeriodLabelDate(m.date, salaryDay);
                         const workMonthLabel = workMonthDate.toLocaleString('en-US', { month: 'short' });
                         return (
                           <option key={i} value={i}>{`${m.name} (for ${workMonthLabel}, paid ${paidLabel}) ${icon}`}</option>
@@ -1855,14 +2092,14 @@ return (
                   </div>
                 </div>
                 <div className="flex flex-wrap justify-end gap-2 w-full sm:w-auto">
-                  <button
+                  {isActiveManualMonth && <button
                     onClick={openManualRollover}
                     disabled={manualAdvanceDisabled}
                     title={manualAdvanceReason || 'Lock this month and move to the next salary period.'}
                     className={`flex-1 sm:flex-none px-3 py-2 rounded-lg flex items-center justify-center gap-2 shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap ${manualAdvanceDisabled ? 'bg-muted text-muted-foreground cursor-not-allowed' : 'bg-primary text-white hover:bg-primary/90 active:bg-primary/80'}`}
                   >
                     <Clock size={16} />Start new salary month
-                  </button>
+                  </button>}
                   {undoPrompt && (
                     <button
                       onClick={handleApplyUndo}
@@ -1874,11 +2111,11 @@ return (
                   {hasChanges && (
                     <button
                       onClick={saveChanges}
-                      disabled={budgetBalanceIssues.length > 0}
+                      disabled={budgetBalanceIssues.length > 0 || saving}
                       className={`flex-1 sm:flex-none px-3 py-2 rounded-lg flex items-center justify-center gap-2 shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap ${budgetBalanceIssues.length > 0 ? 'bg-muted text-muted-foreground cursor-not-allowed' : 'bg-green-600 text-white hover:bg-green-700 active:bg-green-800'}`}
                       title={budgetBalanceIssues.length > 0 ? 'Resolve budget balance issues before saving.' : ''}
                     >
-                      <Save size={16} />Save
+                      <Save size={16} />{saving ? 'Saving...' : 'Save'}
                     </button>
                   )}
                   <button onClick={deleteCurrentMonth} className="flex-1 sm:flex-none px-3 py-2 rounded-lg bg-orange-600 text-white hover:bg-orange-700 active:bg-orange-800 flex items-center justify-center gap-2 shadow-sm transition-all text-xs sm:text-sm whitespace-nowrap">
@@ -1891,7 +2128,7 @@ return (
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     aria-pressed={autoRollover}
@@ -1901,6 +2138,7 @@ return (
                     <span className="leading-none">Auto-rollover</span>
                     <span className="text-[11px] opacity-80 leading-none">after 5 days</span>
                   </button>
+                  <ExportFinancialDataButton uid={user.uid} planKind={planKind} />
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-2 text-xs sm:text-sm">
                   {lastSaved && (
@@ -1930,9 +2168,14 @@ return (
                   </div>
                   <div className="flex gap-2">
                     <button onClick={handleReloadRemote} className="bg-card text-red-700 dark:text-red-400 px-3 py-1 rounded-md shadow-sm border border-red-500/30">Reload</button>
-                    <button onClick={handleForceSave} className="bg-red-700 text-white px-3 py-1 rounded-md shadow-sm">Force</button>
+                    {planKind !== 'rolling' && <button onClick={handleForceSave} className="bg-red-700 text-white px-3 py-1 rounded-md shadow-sm">Force</button>}
                   </div>
                 </div>
+              )}
+              {saveError && (
+                <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-400">
+                  {saveError}
+                </p>
               )}
             </div>
             {budgetBalanceIssues.length > 0 && (
@@ -2110,6 +2353,9 @@ return (
                     />
                     <span>Apply to all future months</span>
                   </label>
+                  {salarySplitApplyFuture && data.slice(sel + 1).some(month => month.untracked) && (
+                    <p className="mb-3 text-sm text-muted-foreground">Untracked months will be skipped.</p>
+                  )}
                   <button
                     onClick={() => {
                       const total = salarySplitAdj.groc + salarySplitAdj.ent + salarySplitAdj.save;
@@ -2119,7 +2365,9 @@ return (
                         return;
                       }
                       const isIncrease = data[sel].inc > salaryInitial;
-                      const affectedMonths = salarySplitApplyFuture ? Array.from({ length: 60 - sel }, (_, i) => sel + i) : [sel];
+                      const affectedMonths = salarySplitApplyFuture
+                        ? Array.from({ length: data.length - sel }, (_, i) => sel + i).filter(index => !data[index].untracked)
+                        : [sel];
                       const dataSnapshots = affectedMonths.map(idx => ({
                         idx,
                         data: {
@@ -2798,7 +3046,7 @@ return (
                         const varSnapshots: { idx: number; grocBudg: number; entBudg: number }[] = [];
 
                         if (newExpenseSplit.applyToAll) {
-                          for (let i = 0; i < 60; i++) {
+                          for (let i = 0; i < data.length; i++) {
                             if (newExpenseSplit.expense.amts[i] > 0) {
                               dataSnapshots.push({ idx: i, data: { ...tempData[i] } });
                               varSnapshots.push({ idx: i, grocBudg: tempVar.grocBudg[i], entBudg: tempVar.entBudg[i] });
@@ -3303,15 +3551,23 @@ return (
                   }
                   const proceedAddExpense = () => {
                     const durationNum = parseInt(newExp.duration, 10);
+                    const duration = Number.isNaN(durationNum) ? undefined : durationNum;
                     const amts = computeFixedExpenseAmts({
                       start: newExp.start,
                       type: newExp.type,
                       amt: newExp.amt,
-                      duration: Number.isNaN(durationNum) ? undefined : durationNum
+                      duration,
+                      totalMonths: data.length
+                    });
+                    const recurrence = createExpenseRecurrence({
+                      startDate: months[newExp.start].date,
+                      type: newExp.type,
+                      amt: newExp.amt,
+                      duration,
                     });
                     // Trigger split modal for affected months
                     setNewExpenseSplit({
-                      expense: {id:Date.now(),name:trimmedName,amts,spent:Array(60).fill(false)},
+                      expense: {id:Date.now(),name:trimmedName,amts,spent:Array(data.length).fill(false),recurrence},
                       split: { save: 0, groc: 0, ent: 0 },
                       applyToAll: false
                     });
@@ -3407,10 +3663,6 @@ return (
                       onChange={(ev) => {
                         const raw = ev.target.value;
                         setEditingExpenseDraft(prev => ({ ...prev, [draftKey]: raw }));
-                        const val = sanitizeNumberInput(raw);
-                        const n = [...fixed];
-                        n[originalIndex].amts[sel] = val;
-                        setFixed(n);
                       }} 
                       disabled={isPaid} 
                       className="w-24 h-8 px-2 text-sm border border-border rounded-lg disabled:bg-muted focus:border-amber-600 focus:ring-2 focus:ring-amber-100 transition-all"
@@ -3648,8 +3900,8 @@ return (
                       : modal.split;
 
                     const newChange = { ...modal, split: finalSplit, type: deleteModal ? 'delete' : 'amount', monthIdx: sel } as Change;
-                    const simulated = applySaveChanges({ fixed, data, pendingChanges: [...pendingChanges, newChange], applySavingsForward });
-                    for (let i = 0; i < 60; i++) {
+                    const simulated = applySaveChanges({ fixed, data, pendingChanges: [...pendingChanges, newChange], applySavingsForward, planStartDate, windowStartOffset });
+                    for (let i = 0; i < simulated.data.length; i++) {
                       const grocTotal = (varExp.grocBudg[i] || 0) + (simulated.data[i].grocBonus || 0) + (simulated.data[i].grocExtra || 0);
                       const entTotal = (varExp.entBudg[i] || 0) + (simulated.data[i].entBonus || 0) + (simulated.data[i].entExtra || 0);
                       const saveTotal = i >= savingsStartIndex
@@ -3698,6 +3950,29 @@ return (
           onCancel={handleCancelAction}
         />
 
+        {rollingResetOpen && (
+          <div role="dialog" aria-modal="true" aria-labelledby="rolling-reset-title" className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+            <form noValidate onSubmit={event => { event.preventDefault(); void confirmRollingReset(); }} className="w-full max-w-md rounded-xl bg-card p-6 shadow-xl">
+              <h2 id="rolling-reset-title" className="text-xl font-semibold">Reset rolling plan</h2>
+              <p className="mt-2 text-sm">All saved financial data will be permanently deleted. Choose the salary day for your new plan.</p>
+              <label className="mt-4 block text-sm font-semibold">
+                New salary day
+                <input type="number" min="1" max="31" step="1" value={rollingResetDay}
+                  disabled={rollingResetting}
+                  onChange={event => { setRollingResetDay(event.target.value); setRollingResetError(''); }}
+                  className="mt-1 block w-full rounded-md border border-border bg-background p-2" />
+              </label>
+              {rollingResetError && <p role="alert" className="mt-3 text-sm text-red-600">{rollingResetError}</p>}
+              <div className="mt-4 flex gap-2">
+                <button type="button" disabled={rollingResetting} onClick={() => setRollingResetOpen(false)} className="rounded-lg border border-border px-4 py-2">Cancel</button>
+                <button type="submit" disabled={rollingResetting} className="rounded-lg bg-red-700 px-4 py-2 text-white disabled:opacity-50">
+                  {rollingResetting ? 'Resetting...' : 'Delete and start fresh'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
         <SetupSection
           isOpen={showSetup === true}
           setupStep={setupStep}
@@ -3705,6 +3980,7 @@ return (
           setupSalary={setupSalary}
           setupSalaryApplyAll={setupSalaryApplyAll}
           setupSalaryDay={setupSalaryDay}
+          salaryDayLocked={planKind === 'rolling'}
           setupExtraInc={setupExtraInc}
           setupSave={setupSave}
           setupGroc={setupGroc}
@@ -3739,7 +4015,10 @@ return (
                 <h3 className="text-lg font-semibold text-foreground">Start new salary month</h3>
               </div>
               <p className="text-sm text-foreground/90">
-                Lock {months[sel].name} and move to {months[sel + 1]?.name ?? 'the next month'}. Choose how to handle any unspent budget money (groceries + entertainment).
+                Lock {months[sel].name} and move to {months[sel + 1]?.name ?? 'the next month'}.{' '}
+                {noRolloverLeftovers
+                  ? 'No unspent grocery or entertainment budget remains.'
+                  : 'Choose how to handle any unspent budget money (groceries + entertainment).'}
               </p>
               {autoRollover && (
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary border border-primary/30 text-xs font-semibold">
@@ -3751,7 +4030,7 @@ return (
                   <AlertTriangle className="w-4 h-4" /> {rolloverError}
                 </div>
               )}
-              <div className="space-y-2">
+              {!noRolloverLeftovers && <div className="space-y-2">
                 <label className="flex items-start gap-3 p-3 border rounded-lg hover:border-primary/40 cursor-pointer">
                   <input
                     type="radio"
@@ -3780,7 +4059,7 @@ return (
                     <div className="text-xs text-muted-foreground">Send total unspent budget (groceries + entertainment) to savings for the next month.</div>
                   </div>
                 </label>
-              </div>
+              </div>}
               <div className="flex flex-col sm:flex-row gap-2 pt-2">
                 <button
                   onClick={() => setRolloverConfirmOpen(false)}

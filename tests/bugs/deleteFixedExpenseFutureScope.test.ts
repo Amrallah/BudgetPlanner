@@ -40,7 +40,10 @@ describe('Bug: delete fixed expense with "this and future months" scope', () => 
     }));
   }
 
-  const varExp: VarExp = { grocBudg: Array(6).fill(8000), entBudg: Array(6).fill(3000) };
+  const varExp: VarExp = {
+    grocBudg: Array(6).fill(8000), grocSpent: Array(6).fill(0),
+    entBudg: Array(6).fill(3000), entSpent: Array(6).fill(0),
+  };
 
   it('stays balanced for all future months when the fixed amount is uniform', () => {
     const fixed: FixedExpense[] = [{ id: 1, name: 'Rent', amts: Array(6).fill(2000), spent: Array(6).fill(false) }];

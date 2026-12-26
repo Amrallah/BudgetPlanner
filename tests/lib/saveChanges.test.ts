@@ -83,10 +83,20 @@ describe('applySaveChanges', () => {
     const res = applySaveChanges({ fixed, data, pendingChanges: [], applySavingsForward: 2 });
     for (let i = 3; i < 6; i++) expect(res.data[i].save).toBe(500);
   });
-});
-import { describe, it, expect } from 'vitest';
-import { applySaveChanges } from '../../lib/saveChanges';
 
+  it('does not copy savings or bonuses into an untracked month', () => {
+    const data = makeData();
+    data[2] = {
+      inc: 0, prev: null, prevManual: false, save: 0, defSave: 0,
+      extraInc: 0, grocBonus: 0, entBonus: 0, rolloverProcessed: true,
+      monthLocked: true, entBudgLocked: true, untracked: true,
+    };
+    data[1].save = 500;
+    const result = applySaveChanges({ fixed: [], data, pendingChanges: [], applySavingsForward: 1 });
+    expect(result.data[2]).toEqual(data[2]);
+    expect(result.data[3].save).toBe(500);
+  });
+});
 describe('applySaveChanges helper', () => {
   it('applies applySavingsForward propagation and resets bonuses correctly', () => {
     const fixed = [ { id:1, name:'A', amts: Array(5).fill(0), spent: Array(5).fill(false) } ];
@@ -108,7 +118,7 @@ describe('applySaveChanges helper', () => {
     const fixed = [ { id:1, name:'A', amts: [100,100,100], spent: [false,false,false] } ];
     const data = Array(3).fill(0).map(() => ({ inc:1000, prev:null, prevManual:false, save:100, defSave:100, extraInc:0, grocBonus:0, entBonus:0, grocExtra:0, entExtra:0, saveExtra:0, rolloverProcessed:false }));
 
-    const pending = [ { type:'delete', scope:'month', idx:0, monthIdx:1, split:{ save:50, groc:20, ent:30 } } ];
+    const pending: Change[] = [ { type:'delete', scope:'month', idx:0, monthIdx:1, split:{ save:50, groc:20, ent:30 } } ];
     const { fixed: nf, data: nd } = applySaveChanges({ fixed, data, pendingChanges: pending, applySavingsForward: null });
 
     expect(nf[0].amts[1]).toBe(0);
@@ -127,7 +137,7 @@ describe('applySaveChanges helper', () => {
       ];
 
       // Decrease expense by 100 SEK, split all to savings
-      const pending = [ 
+      const pending: Change[] = [
         { type: 'amount', scope: 'month', idx: 0, monthIdx: 0, newAmt: 4900, oldAmt: 5000, split: { save: 100, groc: 0, ent: 0 } }
       ];
 
@@ -140,7 +150,7 @@ describe('applySaveChanges helper', () => {
       expect(nd[0].saveBonus).toBe(100); // Should add to saveBonus
     
       // For comparison: groc and ent bonuses work correctly
-      const pendingGrocEnt = [ 
+      const pendingGrocEnt: Change[] = [
         { type: 'amount', scope: 'month', idx: 0, monthIdx: 1, newAmt: 4900, oldAmt: 5000, split: { save: 0, groc: 50, ent: 50 } }
       ];
       const { data: nd2 } = applySaveChanges({ fixed, data, pendingChanges: pendingGrocEnt, applySavingsForward: null });

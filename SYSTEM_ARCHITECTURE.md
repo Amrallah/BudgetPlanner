@@ -526,18 +526,18 @@ const calculation = useMemo(() => {
 
 ### Flow 5: Manual Salary Month Rollover (new manual advance)
 ```
-1. User clicks "Start new salary month" button
-2. Preconditions: not on last month, current month not already processed/locked; otherwise show inline error
-3. Modal options:
+1. User clicks "Start new salary month" on the current salary month or the next unlocked month after early advance
+2. Preconditions: not on last month, current month not already processed/locked
+3. If both full budgets are exactly spent, show confirmation without choices. Otherwise, show:
   - Carry leftovers to next month budgets (groceries/ent stay in category)
   - Move all leftovers to savings (next month)
 4. On confirm:
-  a. Compute leftovers: max(grocBudg - grocSpent, 0) + max(entBudg - entSpent, 0)
+  a. Compute signed leftovers from each full budget (base + bonus + extra) minus its spending
   b. Mark current month locked: rolloverProcessed = true, monthLocked = true, entBudgLocked = true
   c. Add leftovers to next month rolloverIncome to raise available balance
   d. Allocate leftovers based on choice:
     - carryToBudgets → next grocExtra/entExtra
-    - carryToSavings → next save
+    - carryToSavings → next rolloverIncome, reflected in calculated savings
   e. Reset next month spent tracking to 0 (fresh start)
 5. Advance selection to next month, set hasChanges = true
 6. Persist immediately via saveData (best effort; shows error toast if blocked)
@@ -1130,6 +1130,99 @@ for each month i:
 **Database:** Firestore in native mode
 
 ### Data Storage Structure
+
+By default the application uses the legacy document `users/{uid}/financial/data`.
+The planner also integrates rolling plans behind the build-time flag
+`NEXT_PUBLIC_ROLLING_PLANS=true`; the flag is **off by default**. When enabled,
+new users create `users/{uid}/financial/rolling`, and existing legacy users can
+review and confirm migration after downloading and verifying a complete backup.
+The rolling window retains up to five prior salary months, the current month,
+and 60 future months.
+
+The repository's unpublished `firestore.rules` denies legacy writes once the
+rolling guard document exists and prevents clients from deleting that guard.
+Rolling saves, migration, advancement, and reset use server snapshots and
+transactions to reject concurrent changes. A failed load blocks editing, and
+overlapping saves are rejected. After manual advancement the planner waits for
+other unsaved changes and expense drafts before rechecking the window.
+
+Migration and subsequent lifecycle review preserve recorded history and stop
+for recurrence, rollover, or projected-budget review where necessary. Expired
+recovery marks missing history as untracked and read-only and requires the user
+to confirm the opening savings balance. An atomic reset replaces a rolling plan
+with an empty 61-month plan anchored to a newly selected salary day, keeping the
+guard document.
+
+**Deployment prerequisites:** compare the draft rules with the project's
+currently published rules and existing document paths, verify permissions and
+old-client protection in the real project, and exercise migration, recovery,
+reset, and concurrency end-to-end before enabling the flag. Rules and application
+releases must be coordinated; a build with the flag enabled must not be deployed
+before compatible rules protect migrated users.
+The currently published project rules allow owner writes throughout each user
+subtree and do **not** provide this guard. The default database also has
+point-in-time recovery disabled. Publishing or restoring rules requires a
+separate, reviewed deployment; the backup confirmation remains essential.
+
+**Rollback:** turning the flag off or deploying an older client does not undo
+migration. Such clients do not open the rolling plan; compatible rules block
+their legacy writes. Keep a rolling-aware build available. Do not remove the
+guard or restore old rules as a shortcut.
+
+**Individual backup recovery:** An administrator can restore the complete legacy
+JSON backup downloaded before migration using `scripts\restore-financial-backup.mjs`.
+This is a full rollback, not a merge: later edits will not be in the restored plan.
+The command first saves the current rolling document to a separate new file,
+requires explicit confirmation, and atomically restores the legacy document and
+removes the guard only if neither document changed. The separately saved rolling
+backup can be reinstated using `--reinstate-rolling`; this similarly saves the
+current legacy document and replaces it, so subsequent legacy edits are not
+merged. The command refuses to overwrite an existing destination or backup file.
+Both directions have been tested against the Firestore emulator, not production.
+
+Before either operation, close **all** sessions and old clients for that user and
+prevent them from reconnecting until recovery is complete. In particular, after a
+legacy restore the guard is absent, so a stale client can overwrite the restored
+plan; the tool cannot enforce session closure. Secure both backup files outside
+the repository; they contain personal financial data. The tool checks document
+identity and basic structure, not backup authenticity or all possible corruption.
+Verify that the backup is the intended original before restoring it.
+
+On a trusted administrator machine with Node 24 and Google Cloud CLI installed,
+authenticate an account authorized for the project's Firestore database and
+run the following from the repository root in PowerShell, substituting the
+actual project, user ID, and protected paths. Never paste an access token into a
+chat, command argument, or source file.
+
+```powershell
+gcloud auth login
+$env:FIRESTORE_ADMIN_TOKEN = gcloud auth print-access-token
+node scripts\restore-financial-backup.mjs PROJECT_ID USER_ID C:\secure\legacy-backup.json C:\secure\current-rolling-backup.json
+Remove-Item Env:\FIRESTORE_ADMIN_TOKEN
+```
+
+The new current-backup path must not already exist. Review the warning, close
+sessions, and enter the exact project/user confirmation shown by the command.
+To reinstate the saved rolling plan instead, supply that backup as the third
+argument, a **new** path for the current legacy backup as the fourth, and append
+`--reinstate-rolling`. If the command reports that the restore may have committed,
+do not retry blindly: inspect both document paths in Firestore and compare them
+with the protected backups first. An administrator must resolve any ambiguous
+outcome before users reconnect.
+
+The opt-in rules and migration tests require the Firestore emulator. With Firebase
+CLI and a compatible Java runtime installed, run
+`npx firebase-tools emulators:exec --project demo-budgetplanner --only firestore "npx vitest run --no-file-parallelism tests/integration/firestoreRules.test.ts tests/integration/rollingMigration.test.ts"`.
+Run these files sequentially because both clear the same demo database. This uses a
+demo project and does not connect to production Firestore.
+
+The browser suite in `e2e/rollingEmulator.e2e.ts` uses an isolated development
+server and Auth/Firestore emulators for `demo-budgetplanner`. Start the emulators
+on ports 9099 and 8089, start the app on port 3011 with
+`NEXT_PUBLIC_FIREBASE_EMULATORS=true` and `NEXT_PUBLIC_ROLLING_PLANS=true`, then
+run the suite with `ROLLING_EMULATOR_E2E=1` and
+`E2E_BASE_URL=http://localhost:3011`. The emulator setting is ignored in
+production builds; the browser suite blocks non-local requests.
 ```
 firestore
 └── users/{uid}/

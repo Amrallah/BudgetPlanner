@@ -30,11 +30,19 @@ export type SetupFixedExpense = {
   amt: string;
 };
 
+export type ExpenseRecurrence = {
+  startMonth: number;
+  interval: 1 | 2 | 3;
+  endMonth: number | null;
+  amount: number;
+};
+
 export type FixedExpense = { 
   id: number; 
   name: string; 
   amts: number[]; 
-  spent: boolean[] 
+  spent: boolean[];
+  recurrence?: ExpenseRecurrence;
 };
 
 export type DataItem = {
@@ -59,6 +67,8 @@ export type DataItem = {
   monthLocked?: boolean;
   /** Legacy/partial lock flag used by rollover tests; treat as view-only. */
   entBudgLocked?: boolean;
+  /** No financial data is known for this historical period. */
+  untracked?: boolean;
 };
 
 export type VarExp = { 

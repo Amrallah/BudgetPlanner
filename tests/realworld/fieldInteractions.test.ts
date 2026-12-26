@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateBudgetBalance } from '@/lib/budgetBalance';
+import { computePlannedSavings, validateBudgetBalance } from '@/lib/budgetBalance';
 import { advanceSalaryMonth } from '@/lib/salaryRollover';
 import type { DataItem, FixedExpense, VarExp, MonthItem } from '@/lib/calc';
 
@@ -62,7 +62,7 @@ describe('Field Interactions - saveBonus + saveExtra + rolloverIncome', () => {
       const available = data[1].inc + data[1].extraInc + (data[1].rolloverIncome || 0) - fixed[0].amts[1];
       // 10000 + 0 + 500 - 3000 = 7500
 
-      const totalBudgets = totalSavings + varExp.grocBudg[1] + data[1].grocExtra + varExp.entBudg[1] + data[1].entExtra;
+      const totalBudgets = totalSavings + varExp.grocBudg[1] + (data[1].grocExtra ?? 0) + varExp.entBudg[1] + (data[1].entExtra ?? 0);
       // 3000 + 3000 + 0 + 1700 + 0 = 7700
       // Wait, this doesn't balance! Let me fix it:
       
@@ -72,8 +72,8 @@ describe('Field Interactions - saveBonus + saveExtra + rolloverIncome', () => {
       const check = validateBudgetBalance({
         monthIdx: 1,
         save: totalSavings,
-        groc: varExp.grocBudg[1] + data[1].grocExtra,
-        ent: varExp.entBudg[1] + data[1].entExtra,
+        groc: varExp.grocBudg[1] + (data[1].grocExtra ?? 0),
+        ent: varExp.entBudg[1] + (data[1].entExtra ?? 0),
         data,
         fixed,
         months
@@ -414,8 +414,8 @@ describe('Field Interactions - Persistence Round-Trip', () => {
 
       // Validation should treat undefined as 0
       const saveTotal = legacyData[0].save + (legacyData[0].saveBonus || 0) + (legacyData[0].saveExtra || 0);
-      const grocTotal = varExp.grocBudg[0] + (legacyData[0].grocBonus || 0) + legacyData[0].grocExtra;
-      const entTotal = varExp.entBudg[0] + (legacyData[0].entBonus || 0) + legacyData[0].entExtra;
+      const grocTotal = varExp.grocBudg[0] + (legacyData[0].grocBonus || 0) + (legacyData[0].grocExtra ?? 0);
+      const entTotal = varExp.entBudg[0] + (legacyData[0].entBonus || 0) + (legacyData[0].entExtra ?? 0);
 
       expect(saveTotal).toBe(2000); // No bonus/extra
       expect(grocTotal).toBe(3000);
@@ -518,7 +518,7 @@ describe('Field Interactions - Manual Rollover + Bonus/Extra', () => {
       
       // Month 0 has bonus/extra from previous allocations
       let data: DataItem[] = Array(3).fill(0).map(() => ({
-        inc: 10380, // balanced to match month 1's total budgets (2650+3050+2030) minus fixed 3000 minus rolloverIncome 350
+        inc: 10380,
         prev: 0,
         prevManual: false,
         save: 2000,
@@ -535,9 +535,9 @@ describe('Field Interactions - Manual Rollover + Bonus/Extra', () => {
 
       let varExp: VarExp = {
         grocBudg: Array(3).fill(3000),
-        grocSpent: Array(3).fill(0).map((_, i) => i === 0 ? 2800 : 0), // 200 leftover in month 0
+        grocSpent: Array(3).fill(0).map((_, i) => i === 0 ? 2800 : 0), // 250 leftover including extra
         entBudg: Array(3).fill(2000),
-        entSpent: Array(3).fill(0).map((_, i) => i === 0 ? 1850 : 0)  // 150 leftover in month 0
+        entSpent: Array(3).fill(0).map((_, i) => i === 0 ? 1850 : 0)  // 180 leftover including extra
       };
 
       const fixed: FixedExpense[] = [
@@ -555,30 +555,27 @@ describe('Field Interactions - Manual Rollover + Bonus/Extra', () => {
       expect(rolloverResult.status).toBe('ok');
       data = rolloverResult.data;
 
-      // Month 1 should now have:
-      // - rolloverIncome = 350 (200 + 150 leftover)
-      // - save increased by 350
-      // - Existing saveBonus/saveExtra from setup should be preserved
-      expect(data[1].rolloverIncome).toBe(350);
-      expect(data[1].save).toBe(2350); // 2000 + 350
+      expect(data[1].rolloverIncome).toBe(430);
+      expect(data[1].save).toBe(2000);
       
       // Month 1 also has its own bonus/extra (from initial state)
       expect(data[1].saveBonus).toBe(200); // Preserved
       expect(data[1].saveExtra).toBe(100); // Preserved
 
-      // Total savings in month 1
-      const month1TotalSave = data[1].save + (data[1].saveBonus || 0) + (data[1].saveExtra || 0);
-      // 2350 + 200 + 100 = 2650
+      const month1TotalSave = computePlannedSavings(1, data, varExp, fixed, 1);
+      expect(month1TotalSave).toBe(5030);
 
       // Validation should work
       const check = validateBudgetBalance({
         monthIdx: 1,
         save: month1TotalSave,
-        groc: varExp.grocBudg[1] + data[1].grocBonus + data[1].grocExtra,
-        ent: varExp.entBudg[1] + data[1].entBonus + data[1].entExtra,
+        groc: varExp.grocBudg[1] + data[1].grocBonus + (data[1].grocExtra ?? 0),
+        ent: varExp.entBudg[1] + data[1].entBonus + (data[1].entExtra ?? 0),
         data,
         fixed,
-        months
+        months,
+        varExp,
+        includePreviousSavingsFrom: 1
       });
 
       expect(check.valid).toBe(true);
@@ -605,9 +602,9 @@ describe('Field Interactions - Manual Rollover + Bonus/Extra', () => {
 
       let varExp: VarExp = {
         grocBudg: Array(3).fill(3000),
-        grocSpent: Array(3).fill(0).map((_, i) => i === 0 ? 2700 : 0), // 300 leftover
+        grocSpent: Array(3).fill(0).map((_, i) => i === 0 ? 2700 : 0), // 400 leftover
         entBudg: Array(3).fill(2000),
-        entSpent: Array(3).fill(0).map((_, i) => i === 0 ? 1800 : 0)  // 200 leftover
+        entSpent: Array(3).fill(0).map((_, i) => i === 0 ? 1800 : 0)  // 250 leftover
       };
 
       const fixed: FixedExpense[] = [
@@ -626,13 +623,13 @@ describe('Field Interactions - Manual Rollover + Bonus/Extra', () => {
       data = rolloverResult.data;
 
       // Month 1 should have:
-      // - rolloverIncome = 500 (300 + 200)
+      // - rolloverIncome = 650 (400 + 250)
       // - grocExtra/entExtra ADDED to existing manual allocations (not replaced) - this is
       //   the app's actual behavior: rollover and manual extras are independent allocations
       //   that both contribute to the category total, so they accumulate.
-      expect(data[1].rolloverIncome).toBe(500);
-      expect(data[1].grocExtra).toBe(400); // 100 existing + 300 new rollover
-      expect(data[1].entExtra).toBe(250);  // 50 existing + 200 new rollover
+      expect(data[1].rolloverIncome).toBe(650);
+      expect(data[1].grocExtra).toBe(500); // 100 existing + 400 new rollover
+      expect(data[1].entExtra).toBe(300);  // 50 existing + 250 new rollover
     });
   });
 });

@@ -2,7 +2,7 @@
  * UI and hook-specific state types
  */
 
-import type { DataItem, Split } from './core';
+import type { DataItem, FixedExpense, Split } from './core';
 
 export type BudgetRebalanceModal = {
   type: 'save' | 'groc' | 'ent';
@@ -12,12 +12,7 @@ export type BudgetRebalanceModal = {
 };
 
 export type NewExpenseSplit = {
-  expense: {
-    name: string;
-    amts: number[];
-    spent: boolean[];
-    id: number;
-  };
+  expense: FixedExpense;
   split: Split;
   applyToAll: boolean;
 };

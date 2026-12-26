@@ -52,6 +52,7 @@ describe('SetBudgetsModal', () => {
         sel={0}
         months={months}
         data={data}
+        varExp={{ grocBudg: Array(6).fill(5000), grocSpent: Array(6).fill(0), entBudg: Array(6).fill(2000), entSpent: Array(6).fill(0) }}
         fixed={fixed}
         current={current}
         onApply={onApply}

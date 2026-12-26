@@ -34,12 +34,12 @@ export function useFixedExpenses() {
     setSetupFixedExpenses(setupFixedExpenses.filter((_, i) => i !== index));
   };
 
-  const createFromSetup = () => {
+  const createFromSetup = (monthCount = 60) => {
     const newFixed = setupFixedExpenses.map((item, idx) => ({
       id: idx + 1,
       name: item.name,
-      amts: Array(60).fill(0).map((_, i) => (i === 0 ? parseFloat(item.amt) : 0)),
-      spent: Array(60).fill(false)
+      amts: Array(monthCount).fill(0).map((_, i) => (i === 0 ? parseFloat(item.amt) : 0)),
+      spent: Array(monthCount).fill(false)
     }));
     setFixed(newFixed);
     setSetupFixedExpenses([]);

@@ -64,7 +64,7 @@ export function applyForceRebalanceAcrossMonths(params: {
   const tempVar = cloneVarExp(varExp);
 
   for (const idx of monthIndices) {
-    if (idx < 0 || idx >= tempData.length) continue;
+    if (idx < 0 || idx >= tempData.length || tempData[idx].untracked) continue;
 
     const availableBudget = computeAvailableBudget(idx, tempData, fixed, includePreviousSavingsFrom, tempVar);
     const { grocExtras, entExtras } = computeExtras(idx, tempData);

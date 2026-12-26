@@ -7,6 +7,7 @@ export function useTransactions(
   // Use external state instead of internal useState
   const transactions = initialTransactions;
   const setTransactions = setTransactionsExternal;
+  const monthCount = transactions.groc.length;
 
   // Helper: Create deep copy of transactions for safe mutation
   const copyTransactions = (): Transactions => ({
@@ -17,7 +18,7 @@ export function useTransactions(
 
   // Grocery/Entertainment transaction operations
   const addGroceryTransaction = (monthIndex: number, amount: number, timestamp?: string) => {
-    if (monthIndex < 0 || monthIndex >= 60) return;
+    if (monthIndex < 0 || monthIndex >= monthCount) return;
     const ts = timestamp || new Date().toISOString();
     const tx: Tx = { amt: amount, ts };
     
@@ -30,7 +31,7 @@ export function useTransactions(
   };
 
   const addEntertainmentTransaction = (monthIndex: number, amount: number, timestamp?: string) => {
-    if (monthIndex < 0 || monthIndex >= 60) return;
+    if (monthIndex < 0 || monthIndex >= monthCount) return;
     const ts = timestamp || new Date().toISOString();
     const tx: Tx = { amt: amount, ts };
     
@@ -43,7 +44,7 @@ export function useTransactions(
   };
 
   const deleteGroceryTransaction = (monthIndex: number, txIndex: number) => {
-    if (monthIndex < 0 || monthIndex >= 60) return;
+    if (monthIndex < 0 || monthIndex >= monthCount) return;
     if (!transactions.groc[monthIndex] || !transactions.groc[monthIndex][txIndex]) return;
 
     setTransactions({
@@ -60,7 +61,7 @@ export function useTransactions(
   };
 
   const deleteEntertainmentTransaction = (monthIndex: number, txIndex: number) => {
-    if (monthIndex < 0 || monthIndex >= 60) return;
+    if (monthIndex < 0 || monthIndex >= monthCount) return;
     if (!transactions.ent[monthIndex] || !transactions.ent[monthIndex][txIndex]) return;
 
     setTransactions({
@@ -77,7 +78,7 @@ export function useTransactions(
   };
 
   const editGroceryTransaction = (monthIndex: number, txIndex: number, newAmount: number) => {
-    if (monthIndex < 0 || monthIndex >= 60) return;
+    if (monthIndex < 0 || monthIndex >= monthCount) return;
     if (!transactions.groc[monthIndex] || !transactions.groc[monthIndex][txIndex]) return;
 
     setTransactions({
@@ -91,7 +92,7 @@ export function useTransactions(
   };
 
   const editEntertainmentTransaction = (monthIndex: number, txIndex: number, newAmount: number) => {
-    if (monthIndex < 0 || monthIndex >= 60) return;
+    if (monthIndex < 0 || monthIndex >= monthCount) return;
     if (!transactions.ent[monthIndex] || !transactions.ent[monthIndex][txIndex]) return;
 
     setTransactions({
@@ -112,7 +113,7 @@ export function useTransactions(
     saveAmount: number,
     timestamp?: string
   ) => {
-    if (monthIndex < 0 || monthIndex >= 60) return;
+    if (monthIndex < 0 || monthIndex >= monthCount) return;
     const ts = timestamp || new Date().toISOString();
     const allocation: ExtraAlloc = { groc: grocAmount, ent: entAmount, save: saveAmount, ts };
     
@@ -128,7 +129,7 @@ export function useTransactions(
   };
 
   const deleteExtraAllocation = (monthIndex: number, allocIndex: number) => {
-    if (monthIndex < 0 || monthIndex >= 60) return;
+    if (monthIndex < 0 || monthIndex >= monthCount) return;
     if (!transactions.extra[monthIndex] || !transactions.extra[monthIndex][allocIndex]) return;
 
     setTransactions({
@@ -146,7 +147,7 @@ export function useTransactions(
 
   // Calculation helpers
   const getTotalSpentForMonth = (monthIndex: number): { groc: number; ent: number } => {
-    if (monthIndex < 0 || monthIndex >= 60) return { groc: 0, ent: 0 };
+    if (monthIndex < 0 || monthIndex >= monthCount) return { groc: 0, ent: 0 };
     
     return {
       groc: transactions.groc[monthIndex].reduce((sum, tx) => sum + tx.amt, 0),
@@ -155,7 +156,7 @@ export function useTransactions(
   };
 
   const getTotalExtraAllocatedForMonth = (monthIndex: number): { groc: number; ent: number; save: number } => {
-    if (monthIndex < 0 || monthIndex >= 60) return { groc: 0, ent: 0, save: 0 };
+    if (monthIndex < 0 || monthIndex >= monthCount) return { groc: 0, ent: 0, save: 0 };
     
     return {
       groc: transactions.extra[monthIndex].reduce((sum, ex) => sum + ex.groc, 0),
@@ -165,7 +166,7 @@ export function useTransactions(
   };
 
   const getTransactionCount = (monthIndex: number): { groc: number; ent: number; extra: number } => {
-    if (monthIndex < 0 || monthIndex >= 60) return { groc: 0, ent: 0, extra: 0 };
+    if (monthIndex < 0 || monthIndex >= monthCount) return { groc: 0, ent: 0, extra: 0 };
     
     return {
       groc: transactions.groc[monthIndex].length,
@@ -176,7 +177,7 @@ export function useTransactions(
 
   // Clear operations
   const clearMonthTransactions = (monthIndex: number) => {
-    if (monthIndex < 0 || monthIndex >= 60) return;
+    if (monthIndex < 0 || monthIndex >= monthCount) return;
     
     setTransactions({
       ...transactions,
@@ -188,18 +189,18 @@ export function useTransactions(
 
   const clearAllTransactions = () => {
     setTransactions({
-      groc: Array(60).fill(0).map(() => []),
-      ent: Array(60).fill(0).map(() => []),
-      extra: Array(60).fill(0).map(() => [])
+      groc: transactions.groc.map(() => []),
+      ent: transactions.ent.map(() => []),
+      extra: transactions.extra.map(() => [])
     });
   };
 
   // Reset to empty state
   const resetTransactions = () => {
     setTransactions({
-      groc: Array(60).fill(0).map(() => []),
-      ent: Array(60).fill(0).map(() => []),
-      extra: Array(60).fill(0).map(() => [])
+      groc: transactions.groc.map(() => []),
+      ent: transactions.ent.map(() => []),
+      extra: transactions.extra.map(() => [])
     });
   };
 

@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { advanceSalaryMonth, hasPendingBudgetRollover } from '../../lib/salaryRollover';
+import { previewHistoricalRollover } from '../../lib/historicalRollover';
+import { computeOpeningSavings } from '../../lib/budgetBalance';
 import type { DataItem, VarExp } from '../../lib/types/core';
 
 function baseState(): { data: DataItem[]; varExp: VarExp } {
@@ -35,6 +37,59 @@ describe('advanceSalaryMonth', () => {
     expect(hasPendingBudgetRollover(res.data, 2)).toBe(true);
     data[1].rolloverProcessed = true;
     expect(hasPendingBudgetRollover(data, 1)).toBe(false);
+  });
+
+  describe('historical rollover preview', () => {
+    it.each([0, 2])('preserves recorded spending and recalculates savings at cutover %s', cutover => {
+      const { data, varExp } = baseState();
+      varExp.grocSpent[0] = 1900;
+      varExp.entSpent[0] = 1500;
+      varExp.grocSpent[1] = 123;
+      varExp.entSpent[1] = 456;
+      const before = computeOpeningSavings(2, data, cutover, varExp);
+      const result = previewHistoricalRollover({ data, varExp, currentIdx: 0, choice: 'carryToSavings', savingsStartIndex: cutover });
+      expect(result.varExp.grocSpent[1]).toBe(123);
+      expect(result.varExp.entSpent[1]).toBe(456);
+      expect(computeOpeningSavings(2, result.data, cutover, result.varExp) - before).toBe(100);
+      expect(data[0].monthLocked).toBeUndefined();
+      expect(varExp.grocSpent[1]).toBe(123);
+    });
+
+    it('carries category amounts into budgets without clearing next-month spending', () => {
+      const { data, varExp } = baseState();
+      varExp.grocSpent[0] = 1900;
+      varExp.entSpent[0] = 1450;
+      varExp.grocSpent[1] = 123;
+      const result = previewHistoricalRollover({ data, varExp, currentIdx: 0, choice: 'carryToBudgets', savingsStartIndex: 0 });
+      expect(result.data[1]).toMatchObject({ rolloverIncome: 150, grocExtra: 100, entExtra: 50 });
+      expect(result.varExp.grocSpent[1]).toBe(123);
+      expect(computeOpeningSavings(2, result.data, 0, result.varExp))
+        .toBe(computeOpeningSavings(2, data, 0, varExp));
+    });
+
+    it('reflects historical overspending in savings without clearing transactions', () => {
+      const { data, varExp } = baseState();
+      varExp.grocSpent[0] = 2200;
+      varExp.entSpent[0] = 1500;
+      varExp.entSpent[1] = 80;
+      const before = computeOpeningSavings(2, data, 2, varExp);
+      const result = previewHistoricalRollover({ data, varExp, currentIdx: 0, choice: 'carryToSavings', savingsStartIndex: 2 });
+      expect(result.data[1].saveExtra).toBe(-200);
+      expect(result.varExp.entSpent[1]).toBe(80);
+      expect(computeOpeningSavings(2, result.data, 2, result.varExp) - before).toBe(-200);
+    });
+
+    it('refuses locked, already-processed, or untracked periods', () => {
+      const { data, varExp } = baseState();
+      data[0].monthLocked = true;
+      expect(() => previewHistoricalRollover({ data, varExp, currentIdx: 0, choice: 'carryToSavings', savingsStartIndex: 0 })).toThrow(/pending/i);
+      data[0].monthLocked = false;
+      data[1].untracked = true;
+      expect(() => previewHistoricalRollover({ data, varExp, currentIdx: 0, choice: 'carryToSavings', savingsStartIndex: 0 })).toThrow(/untracked/i);
+      data[1].untracked = false;
+      data[1].rolloverProcessed = true;
+      expect(() => previewHistoricalRollover({ data, varExp, currentIdx: 0, choice: 'carryToSavings', savingsStartIndex: 0 })).toThrow(/pending/i);
+    });
   });
   it('blocks at month 59', () => {
     const { data, varExp } = baseState();
@@ -84,6 +139,35 @@ describe('advanceSalaryMonth', () => {
     expect(res.status).toBe('ok');
     expect(res.data[2].save).toBe(2000); // Residual savings derives from rolloverIncome
     expect(res.data[2].rolloverIncome).toBe(1500 + 800); // RolloverIncome increased to balance equation
+  });
+
+  it('rolls over leftovers from the full budgets, including bonuses and extras', () => {
+    const { data, varExp } = baseState();
+    data[0].grocBonus = 300;
+    data[0].grocExtra = 200;
+    data[0].entBonus = 50;
+    data[0].entExtra = 250;
+    varExp.grocSpent[0] = 2300;
+    varExp.entSpent[0] = 1700;
+
+    const res = advanceSalaryMonth({ data, varExp, currentIdx: 0, choice: 'carryToBudgets' });
+
+    expect(res.data[1].rolloverIncome).toBe(300);
+    expect(res.data[1].grocExtra).toBe(200);
+    expect(res.data[1].entExtra).toBe(100);
+  });
+
+  it('does not carry a deficit when full budgets including extras are exactly spent', () => {
+    const { data, varExp } = baseState();
+    data[0].grocExtra = 500;
+    data[0].entBonus = 300;
+    varExp.grocSpent[0] = 2500;
+    varExp.entSpent[0] = 1800;
+
+    const res = advanceSalaryMonth({ data, varExp, currentIdx: 0, choice: 'carryToSavings' });
+
+    expect(res.data[1].rolloverIncome).toBeUndefined();
+    expect(res.data[0].monthLocked).toBe(true);
   });
 
   it('compensates net overspend from next month savings (carryToSavings)', () => {

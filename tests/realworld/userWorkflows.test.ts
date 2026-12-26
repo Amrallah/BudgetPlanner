@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { calculateMonthly } from '@/lib/calc';
-import { validateBudgetBalance, computeBudgetIssues } from '@/lib/budgetBalance';
+import { validateBudgetBalance, computeBudgetIssues, computePlannedSavings } from '@/lib/budgetBalance';
 import { advanceSalaryMonth } from '@/lib/salaryRollover';
 import { applySaveChanges } from '@/lib/saveChanges';
 import type { DataItem, FixedExpense, VarExp, MonthItem } from '@/lib/calc';
@@ -79,9 +79,9 @@ describe('Real-World User Workflows', () => {
       // Should still be balanced
       const afterExtraCheck = validateBudgetBalance({
         monthIdx: 0,
-        save: dataWithExtra[0].save + dataWithExtra[0].saveBonus + dataWithExtra[0].saveExtra,
-        groc: initialVar.grocBudg[0] + dataWithExtra[0].grocExtra,
-        ent: initialVar.entBudg[0] + dataWithExtra[0].entExtra,
+        save: dataWithExtra[0].save + (dataWithExtra[0].saveBonus ?? 0) + (dataWithExtra[0].saveExtra ?? 0),
+        groc: initialVar.grocBudg[0] + (dataWithExtra[0].grocExtra ?? 0),
+        ent: initialVar.entBudg[0] + (dataWithExtra[0].entExtra ?? 0),
         data: dataWithExtra,
         fixed: initialFixed,
         months
@@ -113,9 +113,9 @@ describe('Real-World User Workflows', () => {
       // CRITICAL: Should remain balanced after split
       const afterSplitCheck = validateBudgetBalance({
         monthIdx: 0,
-        save: dataAfterSplit[0].save + (dataAfterSplit[0].saveBonus || 0) + dataAfterSplit[0].saveExtra,
-        groc: initialVar.grocBudg[0] + dataAfterSplit[0].grocExtra + dataAfterSplit[0].grocBonus,
-        ent: initialVar.entBudg[0] + dataAfterSplit[0].entExtra + dataAfterSplit[0].entBonus,
+        save: dataAfterSplit[0].save + (dataAfterSplit[0].saveBonus || 0) + (dataAfterSplit[0].saveExtra ?? 0),
+        groc: initialVar.grocBudg[0] + (dataAfterSplit[0].grocExtra ?? 0) + dataAfterSplit[0].grocBonus,
+        ent: initialVar.entBudg[0] + (dataAfterSplit[0].entExtra ?? 0) + dataAfterSplit[0].entBonus,
         data: dataAfterSplit,
         fixed: newFixed,
         months
@@ -131,9 +131,9 @@ describe('Real-World User Workflows', () => {
       ];
 
       // Calculate what's available for this new expense
-      const currentSaveTotal = dataAfterSplit[0].save + (dataAfterSplit[0].saveBonus || 0) + dataAfterSplit[0].saveExtra;
-      const currentGrocTotal = initialVar.grocBudg[0] + dataAfterSplit[0].grocExtra + dataAfterSplit[0].grocBonus;
-      const currentEntTotal = initialVar.entBudg[0] + dataAfterSplit[0].entExtra + dataAfterSplit[0].entBonus;
+      const currentSaveTotal = dataAfterSplit[0].save + (dataAfterSplit[0].saveBonus || 0) + (dataAfterSplit[0].saveExtra ?? 0);
+      const currentGrocTotal = initialVar.grocBudg[0] + (dataAfterSplit[0].grocExtra ?? 0) + dataAfterSplit[0].grocBonus;
+      const currentEntTotal = initialVar.entBudg[0] + (dataAfterSplit[0].entExtra ?? 0) + dataAfterSplit[0].entBonus;
       const currentTotalBudgets = currentSaveTotal + currentGrocTotal + currentEntTotal;
 
       const currentFixedTotal = newFixed.reduce((sum, f) => sum + f.amts[0], 0);
@@ -200,35 +200,39 @@ describe('Real-World User Workflows', () => {
 
       // Month 1 should now have:
       // - rolloverIncome = 700 (500 + 200)
-      // - save increased by 700
+      // - the stored base remains unchanged
       expect(data[1].rolloverIncome).toBe(700);
-      expect(data[1].save).toBe(2700); // 2000 + 700
+      expect(data[1].save).toBe(2000);
 
       // Month 0 should be locked
       expect(data[0].rolloverProcessed).toBe(true);
       expect(data[0].monthLocked).toBe(true);
 
       // CRITICAL: Validation should use rolloverIncome in available calculation
-      const month1Available = data[1].inc + data[1].extraInc + (data[1].rolloverIncome || 0) - fixed[0].amts[1];
-      // 10000 + 0 + 700 - 3000 = 7700
+      const month1Available = data[1].inc + data[1].extraInc + (data[1].rolloverIncome || 0) +
+                              2000 - fixed[0].amts[1];
+      // 10000 + 0 + 700 + 2000 previous savings - 3000 = 9700
 
-      const month1Budgets = data[1].save + (data[1].saveBonus || 0) + (data[1].saveExtra || 0) +
-                           varExp.grocBudg[1] + data[1].grocBonus + data[1].grocExtra +
-                           varExp.entBudg[1] + data[1].entBonus + data[1].entExtra;
-      // 2700 + 0 + 0 + 3000 + 0 + 0 + 2000 + 0 + 0 = 7700
+      const month1Savings = computePlannedSavings(1, data, varExp, fixed, 1);
+      const month1Budgets = month1Savings +
+                           varExp.grocBudg[1] + data[1].grocBonus + (data[1].grocExtra ?? 0) +
+                           varExp.entBudg[1] + data[1].entBonus + (data[1].entExtra ?? 0);
 
-      expect(month1Available).toBe(7700);
-      expect(month1Budgets).toBe(7700);
+      expect(month1Savings).toBe(4700);
+      expect(month1Available).toBe(9700);
+      expect(month1Budgets).toBe(9700);
 
       // Validation should pass
       const check = validateBudgetBalance({
         monthIdx: 1,
-        save: data[1].save + (data[1].saveBonus || 0) + (data[1].saveExtra || 0),
-        groc: varExp.grocBudg[1] + data[1].grocBonus + data[1].grocExtra,
-        ent: varExp.entBudg[1] + data[1].entBonus + data[1].entExtra,
+        save: month1Savings,
+        groc: varExp.grocBudg[1] + data[1].grocBonus + (data[1].grocExtra ?? 0),
+        ent: varExp.entBudg[1] + data[1].entBonus + (data[1].entExtra ?? 0),
         data,
         fixed,
-        months
+        months,
+        varExp,
+        includePreviousSavingsFrom: 1
       });
 
       expect(check.valid).toBe(true);
@@ -291,8 +295,8 @@ describe('Real-World User Workflows', () => {
       // 10000 + 1300 - 3000 = 8300
 
       const month1Budgets = data[1].save + (data[1].saveBonus || 0) + (data[1].saveExtra || 0) +
-                           varExp.grocBudg[1] + data[1].grocBonus + data[1].grocExtra +
-                           varExp.entBudg[1] + data[1].entBonus + data[1].entExtra;
+                           varExp.grocBudg[1] + data[1].grocBonus + (data[1].grocExtra ?? 0) +
+                           varExp.entBudg[1] + data[1].entBonus + (data[1].entExtra ?? 0);
       // 2000 + 0 + 0 + 3000 + 0 + 800 + 2000 + 0 + 500 = 8300
 
       expect(month1Budgets).toBe(8300);
@@ -301,8 +305,8 @@ describe('Real-World User Workflows', () => {
       const check = validateBudgetBalance({
         monthIdx: 1,
         save: data[1].save + (data[1].saveBonus || 0) + (data[1].saveExtra || 0),
-        groc: varExp.grocBudg[1] + data[1].grocBonus + data[1].grocExtra,
-        ent: varExp.entBudg[1] + data[1].entBonus + data[1].entExtra,
+        groc: varExp.grocBudg[1] + data[1].grocBonus + (data[1].grocExtra ?? 0),
+        ent: varExp.entBudg[1] + data[1].entBonus + (data[1].entExtra ?? 0),
         data,
         fixed,
         months
@@ -458,8 +462,8 @@ describe('Real-World User Workflows', () => {
 
       // Final validation
       const finalSaveTotal = finalData[0].save + (finalData[0].saveBonus || 0) + (finalData[0].saveExtra || 0);
-      const finalGrocTotal = varExp.grocBudg[0] + finalData[0].grocBonus + finalData[0].grocExtra;
-      const finalEntTotal = varExp.entBudg[0] + finalData[0].entBonus + finalData[0].entExtra;
+      const finalGrocTotal = varExp.grocBudg[0] + finalData[0].grocBonus + (finalData[0].grocExtra ?? 0);
+      const finalEntTotal = varExp.entBudg[0] + finalData[0].entBonus + (finalData[0].entExtra ?? 0);
       const finalBudgets = finalSaveTotal + finalGrocTotal + finalEntTotal;
 
       const finalAvailable = finalData[0].inc + finalData[0].extraInc - newFixed[0].amts[0];
@@ -539,8 +543,8 @@ describe('Real-World User Workflows', () => {
       const check = validateBudgetBalance({
         monthIdx: 0,
         save: compensatedData[0].save + (compensatedData[0].saveBonus || 0) + (compensatedData[0].saveExtra || 0),
-        groc: compensatedVarExp.grocBudg[0] + compensatedData[0].grocBonus + compensatedData[0].grocExtra,
-        ent: compensatedVarExp.entBudg[0] + compensatedData[0].entBonus + compensatedData[0].entExtra,
+        groc: compensatedVarExp.grocBudg[0] + compensatedData[0].grocBonus + (compensatedData[0].grocExtra ?? 0),
+        ent: compensatedVarExp.entBudg[0] + compensatedData[0].entBonus + (compensatedData[0].entExtra ?? 0),
         data: compensatedData,
         fixed,
         months

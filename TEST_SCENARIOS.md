@@ -39,6 +39,45 @@ npm test -- calc.test.ts       # single file
 npm test -- freedAmount --watch  # watch mode, filtered
 ```
 
+The live Firebase account tests are read-only and skipped when neither
+`FIREBASE_TEST_EMAIL` nor `FIREBASE_TEST_PASSWORD` is set; setting only one
+fails the suite. They
+authenticate and read the account's existing financial document; they never
+create, update, or delete it. Use a dedicated test account and avoid committing
+credentials. In PowerShell, set both environment variables in the current
+session, then run:
+
+```powershell
+npm test -- --run tests\integration\firebaseAccount.test.ts
+```
+
+Clear the variables from the session when finished. These tests require network
+access to the configured Firebase project.
+
+### Live browser workflows
+
+The Playwright core workflow test covers login, setup, budget changes,
+invalid bulk allocation, compensated transaction edit/delete after reload,
+unfundable overspending, locked-month skips, saving, reloading, and both manual
+rollover choices. It writes to
+Firebase and is disabled by default. It requires a dedicated account with no
+financial plan, refuses to start if a plan already exists, and deletes only a
+plan containing the current run's unique test marker afterward. Do not use the
+account concurrently; if the runner is interrupted, cleanup may not run.
+
+Start the app with `npm run dev`, install Chromium with `npx playwright install
+chromium`, and set `FIREBASE_TEST_EMAIL`, `FIREBASE_TEST_PASSWORD`, and
+`FIREBASE_E2E_ALLOW_WRITE=1` in the current environment. Then run:
+
+```powershell
+npm run test:e2e
+```
+
+The default app URL is `http://localhost:3000`; set `E2E_BASE_URL` to override
+it. To use an installed Chrome or Edge instead of Playwright's Chromium, set
+`PLAYWRIGHT_BROWSER_CHANNEL` to `chrome` or `msedge`. Clear the environment
+variables after the run. Never commit credentials.
+
 ---
 
 ## Coverage Snapshot
@@ -108,7 +147,9 @@ High-value scenarios that should exist as automated tests (add file references a
 
 ### Manual Salary Month Rollover
 - Blocked when already processed or on the last month (correct status code returned).
-- Leftover = `max(grocBudg - grocSpent, 0) + max(entBudg - entSpent, 0)`.
+- The action is shown only on the current salary month or the next unlocked month after early advance.
+- When both full budgets are exactly spent, confirmation has no allocation choices.
+- Signed leftover = `(grocBudg + grocBonus + grocExtra - grocSpent) + (entBudg + entBonus + entExtra - entSpent)`.
 - `carryToBudgets` adds leftover to next month's groc/ent extras; `carryToSavings` adds it to next month's savings.
 - Current month is locked (`rolloverProcessed`, `monthLocked`, `entBudgLocked`); next month's spent trackers reset to 0.
 
@@ -193,8 +234,8 @@ Use these for smoke testing before releases, or when automated coverage is insuf
 1. On a month with unspent grocery/entertainment budget, click "Start new salary month".
 2. Choose "keep leftovers in categories" and confirm; verify next month's groc/ent extras increase and the current month locks.
 3. Repeat on another month choosing "move all to savings"; verify next month's savings increases instead.
-4. Attempt rollover again on an already-processed month and confirm the blocked error state.
-5. Attempt rollover on the last (60th) month and confirm it is blocked.
+4. Confirm the button is hidden on other past and future months, including the processed month.
+5. Spend both full budgets and confirm the dialog shows no allocation choices; verify the button is disabled if the active month is the last (60th) month.
 
 ### Scenario I — Save, Conflict & Persistence
 1. Make a change and confirm the Save button is disabled while budget issues exist, enabled once resolved.

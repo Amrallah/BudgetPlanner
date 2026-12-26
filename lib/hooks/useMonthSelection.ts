@@ -3,6 +3,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { SetStateAction } from 'react';
 import type { MonthItem } from '@/lib/types';
 
 // Legacy fallback anchor used only for financial documents saved before per-user
@@ -22,7 +23,7 @@ const MS_PER_DAY = 1000 * 60 * 60 * 24;
 // just "whichever month the last day happens to fall in", which gives the wrong
 // answer for early paydays, e.g. day 5: cycle Jul5-Aug4 has 27 July days vs only
 // 4 August days, so it must be labeled July, not August).
-const getCycleLabelDate = (anchor: Date): Date => {
+const getCycleLabelDate = (anchor: Date, salaryDay: number): Date => {
   const day = anchor.getDate();
   const startYear = anchor.getFullYear();
   const startMonth = anchor.getMonth();
@@ -30,7 +31,7 @@ const getCycleLabelDate = (anchor: Date): Date => {
   const nextMonthIdx = startMonth + 1;
   const nextYear = startYear + Math.floor(nextMonthIdx / 12);
   const nextMonth = ((nextMonthIdx % 12) + 12) % 12;
-  const nextPayday = new Date(nextYear, nextMonth, Math.min(day, daysInMonth(nextYear, nextMonth)));
+  const nextPayday = new Date(nextYear, nextMonth, Math.min(salaryDay, daysInMonth(nextYear, nextMonth)));
   const cycleEnd = new Date(nextPayday);
   cycleEnd.setDate(cycleEnd.getDate() - 1);
 
@@ -52,12 +53,11 @@ const getCycleLabelDate = (anchor: Date): Date => {
 // Payday the 5th: pay period is June 6 - July 5 -> 25 June days vs 5 July days
 // -> "for June" too (same answer as the 25th example, since both paydays are
 // compensating mostly-June work, just disbursed at different points).
-export const getPayPeriodLabelDate = (anchor: Date): Date => {
-  const day = anchor.getDate();
+export const getPayPeriodLabelDate = (anchor: Date, salaryDay = anchor.getDate()): Date => {
   const prevMonthIdx = anchor.getMonth() - 1;
   const prevYear = anchor.getFullYear() + Math.floor(prevMonthIdx / 12);
   const prevMonth = ((prevMonthIdx % 12) + 12) % 12;
-  const prevPayday = new Date(prevYear, prevMonth, Math.min(day, daysInMonth(prevYear, prevMonth)));
+  const prevPayday = new Date(prevYear, prevMonth, Math.min(salaryDay, daysInMonth(prevYear, prevMonth)));
   const periodStart = new Date(prevPayday);
   periodStart.setDate(periodStart.getDate() + 1);
 
@@ -75,15 +75,17 @@ export const getPayPeriodLabelDate = (anchor: Date): Date => {
 // `name` is labeled after the calendar month containing most of its days (see
 // getCycleLabelDate), while `date`/`day` remain the actual payday used for all
 // chronological comparisons (isPassed, rollover, current-month resolution).
-export const generateMonths = (count: number, start: Date): MonthItem[] => {
-  const day = start.getDate();
+export const generateMonths = (count: number, start: Date, offset = 0, salaryDay = start.getDate()): MonthItem[] => {
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid month offset');
+  if (!Number.isInteger(salaryDay) || salaryDay < 1 || salaryDay > 31) throw new Error('Invalid salary day');
   return Array.from({ length: count }, (_, i) => {
-    const totalMonth = start.getMonth() + i;
+    const totalMonth = start.getMonth() + offset + i;
     const year = start.getFullYear() + Math.floor(totalMonth / 12);
     const month = ((totalMonth % 12) + 12) % 12;
-    const clampedDay = Math.min(day, daysInMonth(year, month));
+    const clampedDay = Math.min(salaryDay, daysInMonth(year, month));
     const d = new Date(year, month, clampedDay);
-    const labelDate = getCycleLabelDate(d);
+    if (!Number.isFinite(d.getTime())) throw new Error('Invalid month offset');
+    const labelDate = getCycleLabelDate(d, salaryDay);
     return { name: labelDate.toLocaleString('en-US', { month: 'short', year: 'numeric' }), date: d, day: d.getDate() };
   });
 };
@@ -93,9 +95,8 @@ export const generateMonths = (count: number, start: Date): MonthItem[] => {
 // current calendar month hasn't happened yet, the previous month is still
 // the active one. Falls back to index 0 if even the first month is in the
 // future, or the last index if the whole range is in the past.
-export const getCurrentMonthIndex = (monthsList: MonthItem[]): number => {
+export const getCurrentMonthIndex = (monthsList: MonthItem[], now = new Date()): number => {
   if (monthsList.length === 0) return 0;
-  const now = new Date();
   let idx = 0;
   for (let i = 0; i < monthsList.length; i++) {
     if (monthsList[i].date <= now) idx = i;
@@ -120,16 +121,37 @@ export const resolveSalaryAnchorDate = (now: Date, salaryDay: number): Date => {
   return new Date(prevYear, prevMonth, prevMonthDay);
 };
 
-export function useMonthSelection(options?: { count?: number; startDate?: Date }) {
+export function useMonthSelection(options?: { count?: number; startDate?: Date; offset?: number; salaryDay?: number }) {
   const count = options?.count ?? 60;
   const startDate = options?.startDate ?? DEFAULT_START_DATE;
+  const offset = options?.offset ?? 0;
+  const salaryDay = options?.salaryDay ?? startDate.getDate();
   const startKey = startDate.getTime();
 
-  const months = useMemo(() => generateMonths(count, startDate), [count, startKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [sel, setSel] = useState(() => getCurrentMonthIndex(months));
+  const months = useMemo(() => generateMonths(count, startDate, offset, salaryDay), [count, startKey, offset, salaryDay]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [selectedOffset, setSelectedOffset] = useState(() => offset + getCurrentMonthIndex(months));
+  const sel = Math.min(Math.max(selectedOffset - offset, 0), months.length - 1);
+  const setSel = useCallback((action: SetStateAction<number>) => {
+    setSelectedOffset(previous => {
+      const current = Math.min(Math.max(previous - offset, 0), months.length - 1);
+      return offset + (typeof action === 'function' ? action(current) : action);
+    });
+  }, [months.length, offset]);
+  const [clock, setClock] = useState(() => Date.now());
   // The currently-active salary month, independent of what the user has navigated to.
-  // Recomputed whenever the month range itself changes (e.g. the real startDate loads).
-  const currentIndex = useMemo(() => getCurrentMonthIndex(months), [months]);
+  const currentIndex = useMemo(() => getCurrentMonthIndex(months, new Date(clock)), [months, clock]);
+
+  useEffect(() => {
+    const midnight = new Date();
+    midnight.setHours(24, 0, 0, 0);
+    const refresh = () => setClock(Date.now());
+    const timer = setTimeout(refresh, Math.max(1, midnight.getTime() - Date.now()));
+    window.addEventListener('focus', refresh);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [clock]);
 
   // If the effective start date changes after mount (e.g. the real plan start
   // date finishes loading from Firestore), re-point the selection at "today"

@@ -1,12 +1,16 @@
 import type { FixedExpense, DataItem, Change } from './calc';
+import { applyFixedAmountChange } from './uiHelpers';
+import { getCalendarMonthIndex } from './newExpenseAmts';
 
 export function applySaveChanges(params: {
   fixed: FixedExpense[];
   data: DataItem[];
   pendingChanges: Change[];
   applySavingsForward: number | null;
+  planStartDate?: Date;
+  windowStartOffset?: number;
 }) {
-  const { fixed, data, pendingChanges, applySavingsForward } = params;
+  const { fixed, data, pendingChanges, applySavingsForward, planStartDate, windowStartOffset = 0 } = params;
 
   const nf: FixedExpense[] = [...fixed].map(f => ({ ...f, amts: [...f.amts], spent: [...f.spent] }));
   const nd: DataItem[] = [...data].map(d => ({ ...d }));
@@ -15,6 +19,7 @@ export function applySaveChanges(params: {
   if (applySavingsForward !== null) {
     const src = nd[applySavingsForward];
     for (let i = applySavingsForward + 1; i < nd.length; i++) {
+      if (nd[i].untracked) continue;
       nd[i].save = src.save;
       if (src.save < src.defSave) {
         nd[i].grocBonus = src.grocBonus;
@@ -50,15 +55,20 @@ export function applySaveChanges(params: {
 
       if (c.scope === 'forever') {
         nf.splice(c.idx, 1);
-        // Clean spent arrays
-        nf.forEach(f => {
-          if (f.spent.length > 60) f.spent = f.spent.slice(0, 60);
-        });
       } else if (c.scope === 'month') {
         if (nf[c.idx]) nf[c.idx].amts[start] = 0;
       } else {
         const limit = nf[c.idx]?.amts.length ?? monthCount;
         if (nf[c.idx]) {
+          const recurrence = nf[c.idx].recurrence;
+          if (recurrence) {
+            if (!planStartDate) throw new Error('Plan start date required to end a recurring expense');
+            const lastMonth = getCalendarMonthIndex(planStartDate) + windowStartOffset + start - 1;
+            nf[c.idx].recurrence = {
+              ...recurrence,
+              endMonth: recurrence.endMonth === null ? lastMonth : Math.min(recurrence.endMonth, lastMonth),
+            };
+          }
           for (let i = start; i < limit; i++) nf[c.idx].amts[i] = 0;
         }
       }
@@ -79,12 +89,11 @@ export function applySaveChanges(params: {
       const start = c.monthIdx ?? 0;
       const originalAmts = nf[c.idx] ? nf[c.idx].amts.slice() : [];
 
-      if (c.scope === 'month') {
-        if (nf[c.idx]) nf[c.idx].amts[start] = c.newAmt ?? 0;
-      } else {
-        const limit = nf[c.idx]?.amts.length ?? monthCount;
-        if (nf[c.idx]) {
-          for (let i = start; i < limit; i++) nf[c.idx].amts[i] = c.newAmt ?? 0;
+      if (nf[c.idx]) {
+        applyFixedAmountChange(nf[c.idx].amts, c);
+        const recurrence = nf[c.idx].recurrence;
+        if (recurrence && c.scope !== 'month') {
+          nf[c.idx].recurrence = { ...recurrence, amount: c.newAmt ?? 0 };
         }
       }
 
@@ -94,7 +103,7 @@ export function applySaveChanges(params: {
       const referenceAmt = (originalAmts[start] ?? 0) - (c.newAmt ?? 0);
       const end = c.scope === 'month' ? start + 1 : monthCount;
       for (let i = start; i < end; i++) {
-        const freedThisMonth = (originalAmts[i] ?? 0) - (c.newAmt ?? 0);
+        const freedThisMonth = (originalAmts[i] ?? 0) - (nf[c.idx]?.amts[i] ?? 0);
         const ratio = referenceAmt !== 0 ? freedThisMonth / referenceAmt : (i === start ? 1 : 0);
         applyScaledSplit(i, c.split, ratio);
       }

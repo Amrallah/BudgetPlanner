@@ -160,7 +160,7 @@ export function calculateMonthly(params: {
     } else if (d.prevManual) {
       prevSave = workingPrev;
       const calculated = calculatedPrev;
-      if (Math.abs(openingPrev - calculated) > 1) {
+      if (!data[i - 1]?.untracked && Math.abs(openingPrev - calculated) > 1) {
         overspendWarning = (overspendWarning ? overspendWarning + ' | ' : '') +
           `Manual Previous (${openingPrev.toFixed(0)}) differs from calculated (${calculated.toFixed(0)})`;
       }

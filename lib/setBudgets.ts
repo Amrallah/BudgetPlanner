@@ -51,7 +51,7 @@ export function resolveMonthRange(params: {
   totalMonths?: number;
 }): { months: number[]; skippedLocked: number[] } {
   const { mode, sel, endIdx, count, data } = params;
-  const total = params.totalMonths ?? Math.min(PLAN_MONTHS, data.length);
+  const total = params.totalMonths ?? data.length;
   const start = Math.max(0, Math.min(sel, total - 1));
 
   let last = start;

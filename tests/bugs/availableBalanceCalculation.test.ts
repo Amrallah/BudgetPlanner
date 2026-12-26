@@ -51,7 +51,9 @@ describe('Bug: Available Balance Calculation - Extra Income Allocation', () => {
 
     const initialVar: VarExp = {
       grocBudg: Array(12).fill(3000),
-      entBudg: Array(12).fill(2000)
+      grocSpent: Array(12).fill(0),
+      entBudg: Array(12).fill(2000),
+      entSpent: Array(12).fill(0)
     };
 
     const initialFixed: FixedExpense[] = [

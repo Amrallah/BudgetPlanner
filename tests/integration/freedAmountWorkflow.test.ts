@@ -48,8 +48,8 @@ function calculateTotalBudgets(
 ): { saveTotal: number; grocTotal: number; entTotal: number; total: number } {
   const d = data[monthIdx];
   const saveTotal = d.save + (d.saveBonus || 0) + (d.saveExtra || 0);
-  const grocTotal = varExp.grocBudg[monthIdx] + d.grocBonus + d.grocExtra;
-  const entTotal = varExp.entBudg[monthIdx] + d.entBonus + d.entExtra;
+  const grocTotal = varExp.grocBudg[monthIdx] + d.grocBonus + (d.grocExtra ?? 0);
+  const entTotal = varExp.entBudg[monthIdx] + d.entBonus + (d.entExtra ?? 0);
   return {
     saveTotal,
     grocTotal,
@@ -169,7 +169,9 @@ describe('Freed Amount Workflow - Integration Tests', () => {
 
     varExp = {
       grocBudg: [5000, 5000, 5000],
-      entBudg: [3000, 3000, 3000]
+      grocSpent: [0, 0, 0],
+      entBudg: [3000, 3000, 3000],
+      entSpent: [0, 0, 0]
     };
 
     fixed = [
@@ -621,8 +623,8 @@ describe('Freed Amount Workflow - Integration Tests', () => {
       // If we IGNORE saveBonus in calculation (simulating bug)
       const d = data[monthIdx];
       const saveTotalBuggy = d.save + (d.saveExtra || 0); // Missing saveBonus!
-      const grocTotal = varExp.grocBudg[monthIdx] + d.grocBonus + d.grocExtra;
-      const entTotal = varExp.entBudg[monthIdx] + d.entBonus + d.entExtra;
+      const grocTotal = varExp.grocBudg[monthIdx] + d.grocBonus + (d.grocExtra ?? 0);
+      const entTotal = varExp.entBudg[monthIdx] + d.entBonus + (d.entExtra ?? 0);
       const totalBuggy = saveTotalBuggy + grocTotal + entTotal;
 
       const available = calculateAvailable(monthIdx, data, fixed);
